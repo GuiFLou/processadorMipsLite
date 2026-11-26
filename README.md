@@ -113,6 +113,7 @@ Cada teste imprime uma linha `PASS` ou `FAIL` por verificação e termina com
 | `tb_lcd` | `tb_lcd_mmio.txt` | `display_ctx` em 4091: escrita e leitura, KEY[2]/KEY[3], ack do KEY[1], o Enter de um `IN` sem ack, telas do catálogo; `SW` de um sentinela em 4088 fora da folha não desvia e lê 0; 8187 não é alias de 4091. |
 | `tb_retorno` | `tb_retorno.txt` | `SW` em 4088 com destino 3072 executa a folha; o `HLT` armado volta para PC+1; `kret` e RAM[1042] guardam PC+1; `cause` = 2, `epc` = 3075 e a arma desligada; `$hi` e `$lo` do kernel voltam a 2 e 3; o `HLT` seguinte, sem arma, congela o PC. |
 | `tb_menu` | `so.txt` | Imagem de reset real: boas-vindas, menu, opção 1 com a área (dois `IN` e `OUT` 12), volta ao menu com `$gp` 0, opção 2 com ERR e um segundo programa na folha. Um Enter no ciclo do `SW` que redesenha a lista, ou entre o último `LW` do ack e esse `SW`, vale; um Enter no `SW` que troca ERR por MENU não confirma o MENU. |
+| `tb_rom` | parâmetro `ROM` | Uma ROM solta do alvo padrão roda até o `HLT`. Cada `IN` recebe o próximo `+INk` nos switches e cada `OUT` é comparado com `+OUTk`; `+NOUT` confere a quantidade. Os programas de prova estão em `../compilador/testes/`, com o comando no README do compilador. |
 
 ## Estado e riscos
 
@@ -128,5 +129,5 @@ Cada teste imprime uma linha `PASS` ou `FAIL` por verificação e termina com
   elementos lógicos do EP4CE115. O `hd_sim` já usa `(* ramstyle = "M9K" *)`
   com leitura síncrona. Antes de gravar a placa é preciso sintetizar de novo
   e conferir o relatório de memória.
-- Timer de quantum, modo privilegiado, supervisor em 3840–4095 e `ctrl`
-  (4090) ainda não existem (Fases 2 e 3).
+- Timer de quantum, modo privilegiado, trap para o kernel e `ctrl` (4090)
+  ainda não existem (Fase 2).

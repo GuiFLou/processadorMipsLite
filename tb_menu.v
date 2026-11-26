@@ -92,6 +92,8 @@ module tb_menu;
                     n = 400000;
                 @(posedge uut.clk_cpu);
             end
+            /* out_reg é gravado nesta mesma borda. */
+            #1;
             if (is_out && !uut.is_out) begin
                 $display("FAIL esperava OUT, modo %0d", uut.disp_mode);
                 fails = fails + 1;
