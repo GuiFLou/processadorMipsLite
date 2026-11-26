@@ -83,7 +83,7 @@ O PC avança como `PC ← PC + 1` (não `PC + 4`). Cada posição da memória de
 
 **Para J:** `PC ← Endereço`
 **Para JAL:** `$ra ← PC + 1`, depois `PC ← Endereço`
-**Para HLT:** sem retorno armado, o PC congela e LEDR[16] acende. Com o retorno armado por `SW` em 4088, volta ao PC salvo, grava a causa 2 em 4089 e desarma. O detalhe está no item 9 da seção 15.
+**Para HLT:** em modo privilegiado, o PC congela e LEDR[16] acende. Em modo usuário, vira trap com causa 2. O detalhe está no item 9 da seção 15.
 
 ### FI — I/O (entrada/saída)
 
@@ -130,7 +130,7 @@ O PC avança como `PC ← PC + 1` (não `PC + 4`). Cada posição da memória de
 | 21 | BNE | 010101 | 21 | F2 | se RD != RS: PC ← PC+1+signext(Imm) |
 | 22 | MOVE | 010110 | 22 | F2 | RD ← RS |
 | 23 | NOP | 010111 | 23 | F3 | nenhuma operação |
-| 24 | HLT | 011000 | 24 | F3 | congela o PC, ou volta se 4088 armou |
+| 24 | HLT | 011000 | 24 | F3 | congela o PC; em modo usuário, trap |
 | 25 | SLT | 011001 | 25 | F1 | RD ← (RS < RT) ? 1 : 0 |
 | 26 | IN | 011010 | 26 | FI | Reg ← input |
 | 27 | OUT | 011011 | 27 | FI | output ← Reg |
@@ -583,7 +583,7 @@ Formato F3. Todos os 26 bits de endereço são zero.
 │ HLT  │         zeros            │
 ```
 
-O processador, sem retorno armado, para de avançar o PC e acende LEDR[16]. Se um `SW` em 4088 armou o retorno, o `HLT` volta ao PC salvo, grava a causa 2 em 4089 e desarma. A codificação acima é a da instrução; o endereço de 26 bits continua zero.
+Em modo privilegiado, o processador para de avançar o PC e acende LEDR[16]. Em modo usuário, o `HLT` grava a causa 2 em 4089 e o próprio PC em `epc`, sobe para privilegiado e põe o PC em 3. A codificação acima é a da instrução; o endereço de 26 bits continua zero.
 
 ---
 
@@ -614,8 +614,8 @@ Addr 73: hlt               → fim
 
 No alvo padrão o prólogo tem uma palavra só (`addi $sp,$zero,1015`), `$gp`
 fica no 0 do reset e os saltos não recebem 3072. Quando o kernel chama a
-folha por `runat(3072)`, o `HLT` final é o `HLT` armado e o PC volta ao
-kernel; sem arma, o PC congela nele.
+folha por `dispatch()`, o `HLT` final é uma trap e o PC volta ao
+kernel; em modo privilegiado, o PC congela nele.
 
 ### 12.2 Convenção de chamada de função (`asmgen.c`)
 
@@ -698,12 +698,12 @@ pela chamada interna.
 ## 14. Binários armazenados no HD
 
 Os dez programas foram recompilados com `--target=os-user` e incluídos em
-`hd_image.txt`. O prólogo é `addi $gp,$zero,1536` e `addi $sp,$zero,1791`,
+`hd_image.txt`. O prólogo é `addi $gp,$zero,1536` e `addi $sp,$zero,2303`,
 depois `j main`. Cada `J`/`JAL` soma 3072. `BEQ` e `BNE` continuam relativos.
-Imagem acima de 256 palavras é recusada, e o alvo recusa HD, LCD e `runat`.
-A análise semântica também recusa mais de 256 posições de símbolos
-(`analyze.c`), mas essa conta não inclui a pilha, que divide a janela
-1536–1791 com as globais.
+Imagem acima de 768 palavras é recusada, e o alvo recusa HD, LCD, `dispatch`,
+`mem_read` e `mem_write`. A análise semântica também recusa mais de 640
+posições de símbolos (`analyze.c`), deixando 128 palavras para a pilha, que
+divide a janela 1536–2303 com as globais.
 A primeira palavra de cada programa é um NOP de metadados:
 o opcode é `010111` e os 26 bits restantes contêm o tamanho total, incluindo
 o próprio cabeçalho e o HLT final.
@@ -737,9 +737,9 @@ O alvo padrão de `exemplos/` continua com `addi $sp,$zero,1015` e saltos a part
 6. **JAL salva PC+1** em $ra (registrador 31), não PC+4.
 7. **$zero** (reg 0) deve ser hardwired a 0. Muitas instruções dependem de ler 0 deste registrador.
 8. **Extensão de sinal** do imediato de 14 bits é essencial — offsets negativos (ex: `addi $sp,$sp,-1`) usam complemento de 2.
-9. **HLT** sem retorno armado congela o PC e acende LEDR[16]. `SW` em 4088 só arma quando o destino está entre 3072 e 3839 e o HD não está congelado: grava PC+1 em `kret` e na RAM 1042 e desvia. Fora da folha a escrita é ignorada. O `HLT` seguinte volta para esse PC, grava `epc` com o PC do próprio `HLT`, grava a causa 2 em 4089 e desarma. A leitura de 4088 devolve `epc`. Nada escreve em 4089 depois disso: a causa fica em 2 até o reset. `ctrl` (4090) não tem decode: a leitura devolve 0 e a escrita é descartada.
+9. **Modo e trap.** O reset entra privilegiado; ali `HLT` congela o PC e acende LEDR[16]. `SW` privilegiado em 4088 com destino entre 3072 e 3839 e o HD descongelado põe o PC no valor e desce para usuário; fora da folha a escrita é ignorada. Em modo usuário, `HLT` (causa 2), `IN` (3), `OUT` (4) e o fim da 50ª instrução concluída com o timer ligado (5) gravam a causa em 4089 e o `epc` (o próprio PC no `HLT`, PC+1 no `IN`/`OUT`, o próximo PC no timer), sobem para privilegiado e põem o PC em 3. `IN`/`OUT` de usuário não param o PC, não escrevem registrador e não tocam o 7-seg. `LW`/`SW` de usuário só alcançam 1536–2303; fora disso a escrita some e a leitura dá 0, MMIO incluído. `ctrl` (4090), só privilegiado: bit 0 liga o timer, bit 1 recarrega o saldo em 50; a leitura dá 0. O saldo fica congelado fora do modo usuário e a trap de timer o recarrega.
 10. **Endereçamento de memória** de dados é em palavras (não bytes). `lw $t0,1($gp)` lê a palavra no endereço `$gp + 1`, não `$gp + 4`.
-11. **Reset (KEY[0])** zera o PC, o banco (com `$sp` = 1023), `hi`/`lo`, `out_reg`, `display_ctx`, `kret`, `epc`, `cause` e os registradores do HD. Não recarrega a IMEM, a RAM nem o armazenamento do HD.
+11. **Reset (KEY[0])** zera o PC, o banco (com `$sp` = 1023), `hi`/`lo`, `out_reg`, `display_ctx`, o modo, `epc`, `cause`, o timer (desligado, saldo 50) e os registradores do HD. Não recarrega a IMEM, a RAM nem o armazenamento do HD.
 
 ---
 
@@ -749,8 +749,8 @@ Todos passam no Icarus Verilog. Os comandos estão em `../README.md`.
 
 | Teste | O que confere |
 |-------|---------------|
-| `tb_hd_map` | Assinatura do catálogo e `J 3071` em `hd_image.txt`; base 3833 recusada para RAM; setor 20 copiado para a IMEM em 3072. |
+| `tb_hd_map` | Assinatura do catálogo em `hd_image.txt`; base 3833 recusada para RAM; bases 0 e 3840 recusadas para IMEM; setor 20 copiado para a IMEM em 3072. |
 | `tb_hd_stall` | `SW` em `hd_cmd` segura o PC durante a transferência; o PC avança uma vez e a instrução seguinte executa. |
 | `tb_lcd` | `display_ctx` (4091), KEY[1]–KEY[3], o Enter de `IN` sem ack, as telas; sentinela 99 em 4088 fora da folha não desvia e a leitura dá 0; 8187 não é alias. |
-| `tb_retorno` | Folha em 3072 executa; o `HLT` armado volta para PC+1; `kret` e RAM[1042] guardam PC+1; `cause` = 2, `epc` = 3072, arma desligada; o `HLT` seguinte, sem arma, congela o PC. |
+| `tb_trap` | Kernel com `dispatch()`: proteção da janela e do MMIO em modo usuário, causa 2 com `epc` no `HLT`, `sort` com o timer ligado (traps de `IN`/`OUT` sem stall, timer a cada 50 instruções, saída ordenada). |
 | `tb_menu` | Imagem de reset real (`so.txt`, 4096 palavras, a mesma do Quartus): menu, área na opção 1, volta com `$gp` 0, segundo programa na folha; Enter durante o redesenho da lista vale e Enter no `SW` que troca ERR por MENU não confirma. |

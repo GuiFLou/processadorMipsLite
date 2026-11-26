@@ -87,10 +87,11 @@ Não fazem parte do banco de 64, mas armazenam estado:
 | `pc` | 32 bits | Program counter. Reset: 0. Endereça a IMEM com `pc[11:0]`. |
 | `hi_reg` / `lo_reg` | 32 bits cada | Resultado de `MULT`/`DIV`. Lidos quando RS/RT é 61 ou 62. |
 | `out_reg` | 32 bits | Último valor de `OUT`, mantido no display. |
-| `kret` | 32 bits | PC de retorno (PC+1 do `SW` em 4088) usado pelo `HLT` armado. |
-| `armed` | 1 bit | Retorno armado por `SW` em 4088; o `HLT` armado o desliga. |
-| `epc` | 32 bits | PC do `HLT` armado. Lido em 4088. |
-| `cause_reg` | 32 bits | Causa lida em 4089. |
+| `user_mode` | 1 bit | Modo usuário. O reset entra privilegiado; o `SW` em 4088 desce e toda trap sobe. |
+| `epc` | 32 bits | PC de retomada gravado na trap. Lido em 4088. |
+| `cause_reg` | 32 bits | Causa da última trap, lida em 4089: 2 `HLT`, 3 `IN`, 4 `OUT`, 5 timer. |
+| `timer_en` | 1 bit | Bit 0 do `ctrl` (4090). |
+| `quantum` | 6 bits | Saldo de instruções de usuário até a trap de timer. Recarrega em 50. |
 | `disp_mode`, `disp_id`, `disp_pid`, `disp_sel`, `disp_ack` | 8, 10, 4, 5 e 1 bits | Campos de `display_ctx` (4091). |
 | `disp_seen` | 1 bit | Um `LW` de 4091 já leu o ack em 1; só então o `SW` no mesmo modo zera o ack. |
 
@@ -100,9 +101,9 @@ Todos voltam ao valor inicial no reset (KEY[0]); `disp_pid` volta para 15.
 
 ## 3. Mapa decidido para o SO — 4096 palavras
 
-Decisão de 2026-10-13: IMEM e RAM têm **4096 × 32 bits**. Kernel, folha da vez e supervisor co-residem na IMEM. O código do kernel não é descarregado para um programa executar.
+Decisão de 2026-10-13: IMEM e RAM têm **4096 × 32 bits**. Kernel, com a rotina de trap nas palavras 3–44, e folha da vez co-residem na IMEM. O código do kernel não é descarregado para um programa executar.
 
-O Verilog do topo usa `ADDR_W = 12`. `display_ctx` está em 4091 e o HD em 4092–4095. `pc_load` (4088) e `cause` (4089) fazem a volta da opção 1. A escrita em 4088 só arma quando o destino está em 3072–3839 e o HD não está congelado: grava PC+1 em `kret` e na RAM 1042 e desvia. Fora da folha a escrita é ignorada, e o sentinela 99 do `tb_lcd` continua. O `HLT` armado volta a esse PC, grava a causa 2 em 4089 e desarma. Nada escreve em 4089 depois disso, então a causa fica em 2 até o reset. O `HLT` sem arma congela o PC e acende LEDR[16]. A leitura de 4088 devolve `epc`. `ctrl` (4090) não tem decode: a leitura devolve 0 e a escrita é descartada. Faltam timer, modo privilegiado e o Assembly do supervisor. A Fase 1 passa em simulação (`tb_retorno`, `tb_menu`) e ainda não foi validada na placa.
+O Verilog do topo usa `ADDR_W = 12`. `display_ctx` está em 4091 e o HD em 4092–4095. O reset entra em modo privilegiado. Um `SW` privilegiado em 4088 com valor em 3072–3839 e o HD descongelado põe o PC no valor e desce para usuário na mesma borda; fora da folha a escrita é ignorada, e o sentinela 99 do `tb_lcd` continua. Em modo usuário, `HLT` (causa 2), `IN` (3), `OUT` (4) e o fim da 50ª instrução concluída com o timer ligado (5) gravam a causa em 4089 e o PC de retomada em `epc`, sobem para privilegiado e põem o PC em 3. `IN` e `OUT` de usuário não esperam KEY[1], não escrevem registrador e não tocam o 7-seg. Em modo usuário, `LW` e `SW` só alcançam 1536–2303: fora disso a escrita some e a leitura dá 0, inclusive no MMIO. `ctrl` (4090) só é escrito em privilegiado: o bit 0 liga o timer, o bit 1 recarrega o saldo em 50; a leitura dá 0. Em privilegiado, `HLT` congela o PC e acende LEDR[16]. O contrato completo está em `../../so/docs/CONTEXT.md`, seção "Contrato da fase 2". Passa em simulação (`tb_trap`, `tb_menu`) e ainda não foi validado na placa.
 
 ### 3.1 Memória de instrução — co-residência
 
@@ -134,25 +135,17 @@ Na troca, a janela 1536–2303 volta ao HD. Os dados do kernel e o código em 0�
 | Endereços | Conteúdo |
 |-----------|----------|
 | 1024–1041 | contexto de usuário (18 palavras) |
-| 1042–1059 | contexto do kernel (18 palavras) |
-| 1060 | `cause` |
-| 1061 | PID atual |
-| 1062 | próximo PID |
-| 1063 | registrador destino de `IN` |
-| 1064 | valor fonte de `OUT` |
-| 1065 | setor de código do próximo programa |
-| 1066 | setor de dados do próximo PID |
-| 1067 | reservado |
-| 1068 | saldo do quantum |
-| 1069–1279 | reservados |
+| 1042 | ponto de volta do kernel, gravado por `_resume` |
+| 1043–1059 | registradores do kernel, gravados por `dispatch()` |
+| 1060–1279 | reservados |
 
-Ordem prevista de cada contexto: PC, `$v0`, `$t0`–`$t9`, `$gp`, `$sp`, `$fp`, `$ra`, `$hi`, `$lo`. A troca dessas 18 palavras pelo supervisor não está pronta. Na opção 1 o hardware grava PC+1 em 1042 e `runat` grava `$v0`, `$t0`–`$t9`, `$gp`, `$sp`, `$fp`, `$ra`, `$hi` e `$lo` em 1043–1059. O `LW` de volta escreve `hi_reg` e `lo_reg`.
+Ordem de cada contexto: PC, `$v0`, `$t0`–`$t9`, `$gp`, `$sp`, `$fp`, `$ra`, `$hi`, `$lo`. A rotina `_trap` grava os 17 registradores do usuário em 1025–1041 e o `epc` em 1024; `_resume` faz o caminho inverso e desce com `SW` em 4088. Só o hardware conhece a causa e o saldo do quantum. O `LW` de volta escreve `hi_reg` e `lo_reg`.
 
 ### 3.3 HD simulado — `hd_sim`
 
 Armazenamento persistente fora da RAM/ROM, já instanciado no top-level. Acesso via MMIO, não via `LW`/`SW` direto no array. Durante as 256 palavras o PC e as escritas da CPU ficam parados; o PC avança uma vez junto com a última palavra. Na síntese, `CPU_DIV` é 5000, cerca de 5 kHz, `BTN_STABLE` é 1000000 e o LCD usa os tempos reais. O `tb_menu` encurta isso só na simulação. O Quartus lê `so.txt` e `hd_image.txt` do diretório do processador (`MISC_FILE` no `.qsf`).
 
-A imagem em `hd_image.txt` segue o layout abaixo. Os dez programas ocupam trios a partir do LBA `1 + 3×posição` e não vêm de `compilador/exemplos/`. As janelas dos PIDs 0–9 começam em `31 + 3×PID` e estão zeradas. A IMEM de reset é `so.txt`, com 4096 palavras: o kernel compilado nas palavras 0–902, NOP em 903–3070, `J 3071` na palavra 3071 e zero em 3072–4095. O supervisor ainda não existe.
+A imagem em `hd_image.txt` segue o layout abaixo. Os dez programas ocupam trios a partir do LBA `1 + 3×posição` e não vêm de `compilador/exemplos/`. As janelas dos PIDs 0–9 começam em `31 + 3×PID` e estão zeradas. A IMEM de reset é `so.txt`, com 4096 palavras: o kernel compilado nas palavras 0–1033 (rotina de trap em 3–44), NOP em 1034–3070, `J 3071` na palavra 3071 e zero em 3072–4095. O HD só aceita base de IMEM entre 3072 e 3584.
 
 | | |
 |--|--|
@@ -168,15 +161,15 @@ A imagem em `hd_image.txt` segue o layout abaixo. Os dez programas ocupam trios 
 
 ### 3.4 MMIO — endereços 4088–4095 da RAM
 
-`LW`/`SW` nesses endereços não acessam a RAM de dados. O decode compara o endereço completo, então 8187 não é alias de 4091. `display_ctx` está em **4091**. `pc_load` e `cause` estão em 4088 e 4089. `ctrl` (4090) ainda não tem efeito.
+`LW`/`SW` nesses endereços não acessam a RAM de dados. O decode compara o endereço completo, então 8187 não é alias de 4091. `display_ctx` está em **4091**. `pc_load`, `cause` e `ctrl` estão em 4088, 4089 e 4090. Em modo usuário, nenhum endereço MMIO responde.
 
 **CSRs (4088–4091)**
 
 | Endereço | Nome | Propósito |
 |----------|------|-----------|
-| 4088 | `pc_load` | Escrita com destino 3072–3839 e HD descongelado carrega o PC, grava PC+1 em `kret` e na RAM 1042 e desvia. Fora da folha a escrita é ignorada. Leitura devolve `epc`. |
-| 4089 | `cause` | HLT armado grava 2. Escrita ignorada. Leitura devolve a causa, que fica em 2 até o reset. |
-| 4090 | `ctrl` | Previsto: modo, timer, DISPATCH e quantum. Hoje não tem decode: leitura devolve 0 e escrita é descartada. |
+| 4088 | `pc_load` | Escrita privilegiada com destino 3072–3839 e HD descongelado carrega o PC e desce para usuário. Fora da folha a escrita é ignorada. Leitura devolve `epc`. |
+| 4089 | `cause` | A trap grava 2 (`HLT`), 3 (`IN`), 4 (`OUT`) ou 5 (timer). Escrita ignorada. |
+| 4090 | `ctrl` | Escrita privilegiada: bit 0 liga o timer, bit 1 recarrega o saldo em 50. Leitura devolve 0. |
 | 4091 | `display_ctx` | Modo do LCD, ID, PID. Leitura inclui índice e ack. O catálogo já existe no Verilog. |
 
 Campos de `display_ctx`: escrita `[7:0]` modo, `[17:8]` ID, `[21:18]` PID. A escrita zera o ack, exceto no mesmo modo quando nenhum `LW` o leu em 1. Leitura: `[27]` ack, `[26:22]` índice, e os mesmos campos da escrita. KEY[1] liga o ack quando a CPU não está em IN/OUT. KEY[2]/KEY[3] andam o índice só em modo com mais de um item. Modos: 1 MENU (3), 2 BEM-VINDO, 3 RUN, 4 OK, 5 ERR, 6 PROG (10), 7 QUANTOS (10), 8 ARQUIVOS.

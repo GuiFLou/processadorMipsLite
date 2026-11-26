@@ -40,11 +40,11 @@ Esse comando regenera a ROM solta. `exemplos/` não é a imagem que o SO executa
 **Alvos.** A linha de comando aceita só o alvo padrão e `--target=os-user`; qualquer outro `--target=` é recusado. Não existe `os-kernel`.
 
 - Padrão: o `.s` começa com `addi $sp,$zero,1015` e `j main`; `$gp` não é inicializado (fica no 0 do reset) e os saltos saem a partir de 0. O kernel `so.cms` é compilado neste alvo.
-- `os-user`: o `.s` começa com `addi $gp,$zero,1536`, `addi $sp,$zero,1791` e `j main`. O encoder soma 3072 a cada `J` e `JAL`; `BEQ` e `BNE` continuam relativos. Binário acima de 256 palavras é recusado. Chamadas a `loadHD`, `loadROM`, `storeHD`, `lcdshow`, `lcdack`, `lcdsel` e `runat` são erro de semântica.
+- `os-user`: o `.s` começa com `addi $gp,$zero,1536`, `addi $sp,$zero,2303` e `j main`. O encoder soma 3072 a cada `J` e `JAL`; `BEQ` e `BNE` continuam relativos. Binário acima de 768 palavras é recusado. Chamadas a `loadHD`, `loadROM`, `storeHD`, `lcdshow`, `lcdack`, `lcdsel`, `dispatch`, `mem_read` e `mem_write` são erro de semântica.
 
-Nos dois alvos o encoder põe na palavra 0 um NOP cujo campo de 26 bits é o tamanho total do binário e garante um `HLT` na última palavra. O kernel em `so/src/so.txt` também tem esse cabeçalho (`NOP 1335`) e termina em `HLT`.
+Nos dois alvos o encoder põe na palavra 0 um NOP cujo campo de 26 bits é o tamanho total do binário e garante um `HLT` na última palavra. O kernel em `so/src/so.txt` também tem esse cabeçalho (`NOP 1034`) e termina em `HLT`.
 
-`loadHD`, `storeHD` e `loadROM` usam 4092–4095 e devolvem 0 quando `hd_status` é done e 1 quando é erro. `void runat(int)` não é `jal`: grava `$v0`, `$t0`–`$t9`, `$gp`, `$sp`, `$fp` e `$ra` em 1043–1057, faz `SW` do endereço em 4088 e restaura com `LW` a partir de `lw $v0,1043`. `$hi` e `$lo` ficam de fora.
+`loadHD`, `storeHD` e `loadROM` usam 4092–4095 e devolvem 0 quando `hd_status` é done e 1 quando é erro. `void dispatch()` grava os 17 registradores do kernel em 1043–1059, faz `jal _resume` e, na volta pela próxima trap, restaura-os com `LW`. Quando o programa usa `dispatch()`, o compilador emite `_trap` e `_resume` logo depois de `j main`, de modo que `_trap` cai na palavra 3, o vetor do hardware.
 
 **Saídas por programa:**
 
@@ -77,7 +77,7 @@ Nos dois alvos o encoder põe na palavra 0 um NOP cujo campo de 26 bits é o tam
 
 - **Tipos:** `int`, `void`. Variáveis escalares e vetores `int id[N]`.
 - **Funções:** retorno `int` ou `void`; parâmetros `int id` ou `int id[]`.
-- **Built-ins:** `input()` (retorna int), `output(int)`, `lcdshow(modo,id,pid)`, `lcdack()`, `lcdsel()`, `loadHD`, `storeHD`, `loadROM` (setor, endereço) e `void runat(int)`. Ficam na tabela global desde o início (`insertBuiltIns`, em `symtab.c`); declarar uma função com um desses nomes dá `Error 4: Invalid Declaration. Already declared.` O alvo `os-user` aceita `input` e `output` e recusa os demais.
+- **Built-ins:** `input()` (retorna int), `output(int)`, `lcdshow(modo,id,pid)`, `lcdack()`, `lcdsel()`, `loadHD`, `storeHD`, `loadROM` (setor, endereço), `mem_read(addr)`, `mem_write(addr, valor)` e `void dispatch()`. Ficam na tabela global desde o início (`insertBuiltIns`, em `symtab.c`); declarar uma função com um desses nomes dá `Error 4: Invalid Declaration. Already declared.` O alvo `os-user` aceita `input` e `output` e recusa os demais.
 - **Obrigatório:** função `main(void)`.
 
 ---
@@ -118,7 +118,8 @@ Cada quádrupla tem formato `(op, arg1, arg2, result)`. Temporários: `t0`, `t1`
 | `HDLOAD`, `HDROM`, `HDSTORE setor addr tN` | `loadHD`, `loadROM`, `storeHD` |
 | `LCD_MODE`, `LCD_ID`, `LCD_PID` | Os três argumentos de `lcdshow` |
 | `LCDACK - - tN`, `LCDSEL - - tN` | `lcdack()`, `lcdsel()` |
-| `RUNAT addr - -` | `runat(addr)` |
+| `MEMREAD addr - tN`, `MEMWRITE addr val -` | `mem_read`, `mem_write` |
+| `DISPATCH - - -` | `dispatch()` |
 | `RET val - -` | Retorno de função |
 | `HALT - - -` | Fim do programa |
 
@@ -207,12 +208,13 @@ O `fatorial.cms` atual lê `n` com `input()`.
 - `>` → `slt` com operandos invertidos
 - `IFF` → `beq cond,$zero,label`
 - `GOTO` → `j label`
-- `CALL_I` → `in rd`
-- `CALL_O` → `out r1` + pop do argumento empilhado por PARAM
+- `CALL_I` → `in $v0` e `add rd,$v0,$zero`
+- `CALL_O` → `add $v0,r1,$zero`, `out $v0` + pop do argumento empilhado por PARAM
 - `HDLOAD`/`HDROM`/`HDSTORE` → `sw` do setor em 4093, do endereço em 4094 e do comando (1, 2 ou 3) em 4092; laço enquanto `hd_status` (4095) == 1 (busy); resultado 0 se done, 1 se erro ou idle (bit 1 de `status + 3`)
 - `LCD_*` → monta `{pid[3:0], id[9:0], modo[7:0]}` com `andi`/`sl`/`or` e grava em 4091
 - `LCDACK`/`LCDSEL` → `lw` de 4091, `sr` de 27 ou 22 e `andi` com 1 ou 31
-- `RUNAT` → 15 `sw` em 1043–1057, `sw` do endereço em 4088 e 15 `lw` de volta
+- `MEMREAD`/`MEMWRITE` → `lw rd,0(r1)` / `sw r2,0(r1)`
+- `DISPATCH` → 17 `sw` em 1043–1059, `jal _resume` e 17 `lw` de volta; com ele no programa, `_trap` e `_resume` saem logo depois de `j main`
 
 **Controle de fluxo redundante:**
 - END de funções com todos os caminhos terminando em RET: não emite epílogo duplicado (análise de alcançabilidade via `functionEndIsReachable`)

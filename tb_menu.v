@@ -1,7 +1,8 @@
 `timescale 1ns / 1ps
 
 // Roda a imagem de reset so.txt: boas-vindas, menu, a area na opcao 1 e a
-// troca da folha. Se so.cms mudar, so.txt precisa ser remontado antes.
+// troca da folha. O IN e o OUT do programa viram trap; quem espera o KEY[1]
+// é o kernel. Se so.cms mudar, so.txt precisa ser remontado antes.
 module tb_menu;
     parameter BTN_STABLE = 3;
 
@@ -81,14 +82,15 @@ module tb_menu;
         end
     endtask
 
+    /* Espera o IN ou o OUT do kernel parado no KEY[1]. */
     task wait_io;
         input integer is_out;
         begin
             for (n = 0; n < 400000; n = n + 1) begin
                 if (is_out) begin
-                    if (uut.is_out)
+                    if (uut.stall_out)
                         n = 400000;
-                end else if (uut.is_in)
+                end else if (uut.stall_in)
                     n = 400000;
                 @(posedge uut.clk_cpu);
             end
@@ -222,12 +224,14 @@ module tb_menu;
             $display("PASS folha da area");
 
         wait_io(0);
-        if (uut.disp_mode !== 8'd3 || uut.RF.rf[28] !== 32'd1536 ||
-            uut.RF.rf[29] !== 32'd2298) begin
-            $display("FAIL IN da base: modo %0d gp %0d sp %0d",
-                     uut.disp_mode, uut.RF.rf[28], uut.RF.rf[29]);
+        if (uut.disp_mode !== 8'd3 || uut.user_mode || uut.cause_reg !== 32'd3 ||
+            uut.DRAM.mem[1036] !== 32'd1536 || uut.DRAM.mem[1037] !== 32'd2298) begin
+            $display("FAIL IN da base: modo %0d causa %0d gp %0d sp %0d",
+                     uut.disp_mode, uut.cause_reg,
+                     uut.DRAM.mem[1036], uut.DRAM.mem[1037]);
             fails = fails + 1;
-        end
+        end else
+            $display("PASS IN da base em trap, contexto salvo");
         SW = 18'd4;
         pulse_key(1);
         if (uut.disp_mode === 8'd1 || uut.disp_ack !== 1'b0) begin

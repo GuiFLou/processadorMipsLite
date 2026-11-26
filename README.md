@@ -2,8 +2,9 @@
 
 Processador monociclo de 32 bits, endereçado por palavra, para a DE2-115
 (Cyclone IV E, `EP4CE115F29C7`). Executa os binários do compilador C- e
-hospeda o hardware do SO: memória de instrução gravável, HD simulado, LCD e
-o retorno da opção 1 por `pc_load`.
+hospeda o hardware do SO: memória de instrução gravável, HD simulado, LCD,
+modo usuário com trap para o kernel, timer de quantum e proteção da janela
+de dados.
 
 A referência do mapa de memória, do MMIO e do estado do projeto é
 [`../so/docs/CONTEXT.md`](../so/docs/CONTEXT.md). Os detalhes da ISA estão em
@@ -14,25 +15,25 @@ resumo das memórias em [`context/MEMORIAS.md`](context/MEMORIAS.md).
 
 | Arquivo | Papel |
 |---------|-------|
-| `Processador_GUI_MIPS.v` | Top-level: PC, datapath, decode do MMIO 4088–4095, `display_ctx`, `pc_load`/`cause`, LEDs e 7-seg. |
+| `Processador_GUI_MIPS.v` | Top-level: PC, datapath, modo usuário, traps, quantum, decode do MMIO 4088–4095, `display_ctx`, `pc_load`/`cause`/`ctrl`, LEDs e 7-seg. |
 | `control_unit.v`, `alu.v`, `sign_extend.v` | Decodificação do opcode, ULA e extensão do imediato de 14 bits. |
 | `regfile64.v` | Banco de 64 × 32 bits. Leitura combinacional, escrita síncrona. O reset zera o banco e põe `$sp` em 1023. |
 | `inst_mem_rw.v` | IMEM de 4096 × 32. Porta A: fetch pelo PC. Porta B: escrita do HD. Carrega `so.txt`. |
 | `data_ram.v` | RAM de 4096 × 32. Porta A: `LW`/`SW` da CPU em 0–4087. Porta B: DMA do HD. |
-| `hd_sim.v` | HD de 64 setores × 256 palavras, MMIO em 4092–4095. Carrega `hd_image.txt`. |
+| `hd_sim.v` | HD de 64 setores × 256 palavras, MMIO em 4092–4095. Base de IMEM só em 3072–3584. Carrega `hd_image.txt`. |
 | `lcd_controller.v` | LCD 16×2 no domínio de 50 MHz. Desenha as telas fixas escolhidas por `display_ctx`. |
 | `divisor_freq.v`, `debounce.v` | Geração do `clk_cpu` e debounce dos KEY. |
 | `bin32_to_bcd7.v`, `hex7seg.v` | Último `OUT` em decimal nos HEX0–HEX6. |
 | `single_port_rom.v` | ROM antiga de 1024 palavras. Fora do top-level e do `.qsf`. |
-| `tb_*.v`, `tb_*.txt` | Testbenches e os programas que eles carregam. |
+| `tb_*.v`, `tb_*.txt` | Testbenches e os programas que eles carregam. `tb_trap.cms` é a fonte de `tb_trap.txt`. |
 | `Processador_GUI_MIPS.qpf/.qsf/.sdc` | Projeto do Quartus. |
 | `context/` | Documentação do processador. |
 
 ## Imagens de memória
 
 - `so.txt`: imagem de reset da IMEM, com 4096 linhas, lida também pelo
-  `tb_menu`. As palavras 0–902 são
-  o kernel compilado (iguais a `../so/src/so.txt`), 903–3070 são NOP, a 3071
+  `tb_menu`. As palavras 0–1033 são
+  o kernel compilado (iguais a `../so/src/so.txt`), 1034–3070 são NOP, a 3071
   é `J 3071` e 3072–4095 ficam em zero. Nenhum script do repositório monta
   esse arquivo. A receita de shell que gera o arquivo atual, byte a byte, está
   em `../so/docs/CONTEXT.md`, na seção "Construção das imagens iniciais".
@@ -42,8 +43,9 @@ resumo das memórias em [`context/MEMORIAS.md`](context/MEMORIAS.md).
   Setores 31–60: janelas dos PIDs 0–9, zeradas. O resto fica em zero.
   `../compilador/reset_tests.sh --target=os-user` regrava esses trios e zera
   as janelas.
-- `../so/src/so.txt`: o kernel sozinho, 903 palavras, origem das palavras
-  0–902 de `so.txt`. É gerado pelo compilador e ignorado pelo git do
+- `../so/src/so.txt`: o kernel sozinho, 1034 palavras, origem das palavras
+  0–1033 de `so.txt`. As palavras 3–44 são a rotina de trap (`_trap` e
+  `_resume`) que o compilador emite porque o kernel usa `dispatch()`. É gerado pelo compilador e ignorado pelo git do
   repositório `so/`:
 
   ```bash
@@ -73,8 +75,9 @@ correto do `-divide_by` é 10000, isto é, 2 · `CPU_DIV`; se `CPU_DIV` mudar,
 esse número muda junto.
 
 Na placa: SW[9:0] é a entrada do `IN`; LEDR[9:0] ecoa os switches; LEDR[16]
-acende quando a instrução atual é `HLT`; LEDR[17] acende enquanto `IN` ou
-`OUT` esperam KEY[1]. KEY[1] confirma, KEY[2] e KEY[3] andam no menu do LCD,
+acende quando a instrução atual é `HLT` em modo privilegiado; LEDR[17] acende
+enquanto `IN` ou `OUT` do kernel esperam KEY[1]. Em modo usuário, `HLT`,
+`IN` e `OUT` viram trap e não acendem nenhum dos dois. KEY[1] confirma, KEY[2] e KEY[3] andam no menu do LCD,
 KEY[0] é o reset.
 
 ## Simulação
@@ -96,7 +99,7 @@ Os outros quatro instanciam o top-level inteiro e precisam das mesmas fontes:
 
 ```bash
 cd processador
-for tb in tb_lcd tb_hd_stall tb_retorno tb_menu; do
+for tb in tb_lcd tb_hd_stall tb_trap tb_menu; do
   iverilog -o /tmp/$tb $tb.v Processador_GUI_MIPS.v alu.v bin32_to_bcd7.v \
     control_unit.v data_ram.v debounce.v divisor_freq.v hd_sim.v hex7seg.v \
     inst_mem_rw.v lcd_controller.v regfile64.v sign_extend.v && vvp -n /tmp/$tb
@@ -108,17 +111,17 @@ Cada teste imprime uma linha `PASS` ou `FAIL` por verificação e termina com
 
 | Teste | Programa | O que confere |
 |-------|----------|---------------|
-| `tb_hd_map` | `gcd.txt` na IMEM | Assinatura do catálogo no `hd_image.txt`; base 3833 recusada para RAM; setor 20 copiado para a IMEM em 3072, conferido com a palavra 5120. |
+| `tb_hd_map` | `gcd.txt` na IMEM | Assinatura do catálogo no `hd_image.txt`; base 3833 recusada para RAM; bases 0 e 3840 recusadas para IMEM; setor 20 copiado para a IMEM em 3072, conferido com a palavra 5120. |
 | `tb_hd_stall` | `tb_hd_stall.txt` | O `SW` em `hd_cmd` segura o PC durante a transferência, o PC avança uma vez e o setor 20 chega à folha. |
 | `tb_lcd` | `tb_lcd_mmio.txt` | `display_ctx` em 4091: escrita e leitura, KEY[2]/KEY[3], ack do KEY[1], o Enter de um `IN` sem ack, telas do catálogo; `SW` de um sentinela em 4088 fora da folha não desvia e lê 0; 8187 não é alias de 4091. |
-| `tb_retorno` | `tb_retorno.txt` | `SW` em 4088 com destino 3072 executa a folha; o `HLT` armado volta para PC+1; `kret` e RAM[1042] guardam PC+1; `cause` = 2, `epc` = 3075 e a arma desligada; `$hi` e `$lo` do kernel voltam a 2 e 3; o `HLT` seguinte, sem arma, congela o PC. |
-| `tb_menu` | `so.txt` | Imagem de reset real: boas-vindas, menu, opção 1 com a área (dois `IN` e `OUT` 12), volta ao menu com `$gp` 0, opção 2 com ERR e um segundo programa na folha. Um Enter no ciclo do `SW` que redesenha a lista, ou entre o último `LW` do ack e esse `SW`, vale; um Enter no `SW` que troca ERR por MENU não confirma o MENU. |
+| `tb_trap` | `tb_trap.txt` | Kernel com `dispatch()`. Uma folha montada pelo teste em 3584 roda com o timer desligado: escrita fora de 1536–2303 some, leitura fora dá 0, `SW` em 4090 e em 4088 é ignorado e o `HLT` dá causa 2 com `epc` no próprio `HLT`. Depois o `sort` do setor 28 roda em 3072 com o timer ligado: 10 traps de `IN` e 10 de `OUT` sem stall nem 7-seg, todas as traps de timer depois de exatamente 50 instruções e a saída ordenada. |
+| `tb_menu` | `so.txt` | Imagem de reset real: boas-vindas, menu, opção 1 com a área (dois `IN` em trap, contexto salvo em 1024–1041, `OUT` 12), volta ao menu com `$gp` 0, opção 2 com ERR e um segundo programa na folha. Um Enter no ciclo do `SW` que redesenha a lista, ou entre o último `LW` do ack e esse `SW`, vale; um Enter no `SW` que troca ERR por MENU não confirma o MENU. |
 | `tb_rom` | parâmetro `ROM` | Uma ROM solta do alvo padrão roda até o `HLT`. Cada `IN` recebe o próximo `+INk` nos switches e cada `OUT` é comparado com `+OUTk`; `+NOUT` confere a quantidade. Os programas de prova estão em `../compilador/testes/`, com o comando no README do compilador. |
 
 ## Estado e riscos
 
-- A Fase 1 (executar um programa e voltar ao menu) passa em simulação. Ainda
-  não foi validada na placa.
+- A Fase 1 e o corte da Fase 2 (um programa por trap) passam em simulação.
+  Ainda não foram validados na placa.
 - O último fit e o `.sof` em `output_files/` são de 2–3 de junho de 2026,
   anteriores ao mapa de 4096 palavras. Esse fit usou 0 bits de memória
   embarcada.
@@ -129,5 +132,5 @@ Cada teste imprime uma linha `PASS` ou `FAIL` por verificação e termina com
   elementos lógicos do EP4CE115. O `hd_sim` já usa `(* ramstyle = "M9K" *)`
   com leitura síncrona. Antes de gravar a placa é preciso sintetizar de novo
   e conferir o relatório de memória.
-- Timer de quantum, modo privilegiado, trap para o kernel e `ctrl` (4090)
-  ainda não existem (Fase 2).
+- O hardware da Fase 2 está completo. O kernel ainda roda um processo por
+  vez, com o timer desligado; o round-robin da opção 2 é o próximo passo.

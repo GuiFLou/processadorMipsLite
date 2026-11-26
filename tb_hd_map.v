@@ -58,6 +58,33 @@ module tb_hd_map;
         end
     endtask
 
+    // HD -> IMEM só aceita base na folha: 0 alcançaria o kernel e 3840
+    // passaria da última folha.
+    task imem_refused(input [31:0] base);
+        reg [31:0] before;
+        begin
+            before = imem.mem[base];
+            sector_in = 32'd20;
+            sector_w = 1'b1;
+            step();
+            sector_w = 1'b0;
+            addr_in = base;
+            addr_w = 1'b1;
+            step();
+            addr_w = 1'b0;
+            cmd_in = 32'd2;
+            cmd_w = 1'b1;
+            step();
+            cmd_w = 1'b0;
+            repeat (300) step();
+            if (status_out !== 32'd3 || imem.mem[base] !== before) begin
+                $display("FAIL IMEM base %0d status %0d", base, status_out);
+                fails = fails + 1;
+            end else
+                $display("PASS IMEM base %0d recusada", base);
+        end
+    endtask
+
     initial begin
         fails = 0;
         rst = 1'b1;
@@ -95,6 +122,9 @@ module tb_hd_map;
             fails = fails + 1;
         end else
             $display("PASS base 3833 recusada");
+
+        imem_refused(32'd0);
+        imem_refused(32'd3840);
 
         sector_in = 32'd20;
         sector_w = 1'b1;

@@ -18,6 +18,9 @@ module hd_sim #(
     parameter RAM_MAX_ADDR  = 4087,
     parameter IMEM_ADDR_W   = 12,
     parameter IMEM_MAX_ADDR = 4095,
+    /* Só a folha recebe código: um setor nunca alcança o kernel. */
+    parameter IMEM_MIN_BASE = 3072,
+    parameter IMEM_MAX_BASE = 3584,
     parameter HD_FILE      = "hd_image.txt"
 )(
     input  wire                  clk,
@@ -56,7 +59,6 @@ module hd_sim #(
     localparam SECTOR_W      = (TOTAL_SECTORS <= 2) ? 1 : $clog2(TOTAL_SECTORS);
     localparam WORD_COUNT_W  = (SECTOR_SZ <= 2) ? 1 : $clog2(SECTOR_SZ);
     localparam MAX_RAM_BASE  = RAM_MAX_ADDR - (SECTOR_SZ - 1);
-    localparam MAX_IMEM_BASE = IMEM_MAX_ADDR - (SECTOR_SZ - 1);
 
     localparam [DATA_W-1:0] CMD_HD_TO_RAM  = {{(DATA_W-1){1'b0}}, 1'b1};
     localparam [DATA_W-1:0] CMD_HD_TO_IMEM = {{(DATA_W-2){1'b0}}, 2'b10};
@@ -106,7 +108,8 @@ module hd_sim #(
                          (reg_cmd_in == CMD_RAM_TO_HD);
     wire sector_valid  = (r_sector < TOTAL_SECTORS);
     wire address_valid = (reg_cmd_in == CMD_HD_TO_IMEM)
-                       ? (r_addr <= MAX_IMEM_BASE)
+                       ? (r_addr >= IMEM_MIN_BASE && r_addr <= IMEM_MAX_BASE &&
+                          r_addr <= IMEM_MAX_ADDR - (SECTOR_SZ - 1))
                        : (r_addr <= MAX_RAM_BASE);
 
     wire [HD_ADDR_W-1:0] hd_read_word_addr =

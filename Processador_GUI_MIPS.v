@@ -1,7 +1,8 @@
 // Processador_GUI_MIPS.v – TOP-LEVEL com suporte a JAL, JR e HLT
 //  • JAL grava PC+1 no registrador-link ($ra = 31)
 //  • JR salta para endereço contido em RS
-//  • HLT congela o PC (processador "entra em loop")
+//  • HLT congela o PC em modo privilegiado; em modo usuário vira trap
+//  • Modo usuário: HLT, IN, OUT e o quantum de 50 levam o PC à palavra 3
 //
 // ===================================================================
 //  Estratégia de clock (dois clocks reais)
@@ -192,11 +193,14 @@ module Processador_GUI_MIPS #(
     wire [31:0] aluImmExt   = is_logic_imm ? immZeroExt : immExt;
 
     /* ========================= STALL DE I/O ============================== */
-    // IN e OUT congelam o PC até o usuário pulsar KEY[1].
+    // Em modo privilegiado, IN e OUT congelam o PC até o usuário pulsar KEY[1].
     // IN só escreve no regfile no ciclo do pulso; OUT já atualiza o display
-    // enquanto aguarda a confirmação.
-    wire        stall_in   = is_in  & ~enter_pulse;
-    wire        stall_out  = is_out & ~enter_pulse;
+    // enquanto aguarda a confirmação. Em modo usuário, os dois viram trap e
+    // não tocam o periférico: quem espera o KEY[1] é o kernel.
+    reg         user_mode;
+    wire        priv       = !user_mode;
+    wire        stall_in   = is_in  & ~enter_pulse & priv;
+    wire        stall_out  = is_out & ~enter_pulse & priv;
     wire        stall_io   = stall_in | stall_out;
     wire        hd_stall;
     wire        hd_freeze;
@@ -228,7 +232,7 @@ module Processador_GUI_MIPS #(
     reg  [5:0]  load_dst;
     reg  [31:0] load_pc_next;
     wire        load_from_ram;
-    wire        in_writeEn = is_in & enter_pulse & !load_pending;
+    wire        in_writeEn = is_in & enter_pulse & !load_pending & priv;
 
     regfile64 RF (
         .clk (clk_cpu), .rst(rst),
@@ -281,9 +285,11 @@ module Processador_GUI_MIPS #(
     end
 
     /* ========================= HD MMIO 4092–4095 ======================== */
-    // Endereço completo: 8188 não pode aliasar 4092.
-    wire is_hd_mmio = (alu_y >= 32'd4092) && (alu_y <= 32'd4095);
-    wire is_ram     = (alu_y <= 32'd4087);
+    // Endereço completo: 8188 não pode aliasar 4092. Em modo usuário, LW e SW
+    // só alcançam a janela: fora dela a escrita some e a leitura dá 0.
+    wire in_window  = (alu_y >= 32'd1536) && (alu_y <= 32'd2303);
+    wire is_hd_mmio = priv && (alu_y >= 32'd4092) && (alu_y <= 32'd4095);
+    wire is_ram     = (alu_y <= 32'd4087) && (priv || in_window);
     assign load_from_ram = memToReg && is_ram;
 
     always @(posedge clk_cpu) begin
@@ -301,16 +307,17 @@ module Processador_GUI_MIPS #(
         end
     end
 
-    /* 4088 só desvia quando o destino está na folha. O tb_lcd grava um
-     * sentinela nesse endereço e precisa continuar na instrução seguinte. */
+    /* SW em 4088 desce para usuário: o PC vai para o valor e o modo muda na
+     * mesma borda. Só vale com destino na folha; o tb_lcd grava um sentinela
+     * nesse endereço e precisa continuar na instrução seguinte. */
     wire pc_load_leaf = (rf_b >= 32'd3072) && (rf_b <= 32'd3839);
-    wire pc_load_we = memWrite && (alu_y == 32'd4088) && !hd_freeze &&
+    wire pc_load_we = memWrite && priv && (alu_y == 32'd4088) && !hd_freeze &&
                       !load_pending && pc_load_leaf;
-    wire is_cause   = (alu_y == 32'd4089);
+    wire is_cause   = priv && (alu_y == 32'd4089);
 
-    wire hd_cmd_write    = memWrite && (alu_y == 32'd4092) && !load_pending;
-    wire hd_sector_write = memWrite && (alu_y == 32'd4093) && !load_pending;
-    wire hd_addr_write   = memWrite && (alu_y == 32'd4094) && !load_pending;
+    wire hd_cmd_write    = memWrite && is_hd_mmio && (alu_y == 32'd4092) && !load_pending;
+    wire hd_sector_write = memWrite && is_hd_mmio && (alu_y == 32'd4093) && !load_pending;
+    wire hd_addr_write   = memWrite && is_hd_mmio && (alu_y == 32'd4094) && !load_pending;
 
     wire [31:0] hd_cmd_out;
     wire [31:0] hd_sector_out;
@@ -359,41 +366,76 @@ module Processador_GUI_MIPS #(
                               hd_status_out;
 
     /* ========================= DISPLAY_CTX 4091 ========================= */
-    // 4088 arma o retorno da opção 1. 4089 lê a causa. 4090 continua sem efeito.
-    wire is_disp_ctx = (alu_y == 32'd4091);
-    wire is_pc_load  = (alu_y == 32'd4088);
+    // 4088 desce para usuário e devolve o epc; 4089 lê a causa; 4090 é o ctrl.
+    wire is_disp_ctx = priv && (alu_y == 32'd4091);
+    wire is_pc_load  = priv && (alu_y == 32'd4088);
 
-    reg [31:0] kret;
-    reg        armed;
-    reg [31:0] epc;
-    reg [31:0] cause_reg;
-    wire       armed_return = halt && armed && !stall_io && !hd_stall &&
-                              !load_pending;
+    /* ========================= TRAP E QUANTUM ============================ */
+    // Em modo usuário, HLT (2), IN (3), OUT (4) e o fim da 50ª instrução
+    // concluída (5) sobem para privilegiado e levam o PC à palavra 3, o _trap
+    // que o compilador emite no kernel. HLT, IN e OUT não contam como
+    // concluídas, então duas causas nunca chegam no mesmo ciclo.
+    localparam [31:0] TRAP_VEC = 32'd3;
+    localparam [5:0]  QUANTUM  = 6'd50;
+
+    reg  [31:0] epc;
+    reg  [31:0] cause_reg;
+    reg         timer_en;
+    reg  [5:0]  quantum;
+    wire        user_ready  = user_mode && !hd_freeze && !hd_stall;
+    wire        trap_hlt    = user_ready && halt   && !load_pending;
+    wire        trap_in     = user_ready && is_in  && !load_pending;
+    wire        trap_out    = user_ready && is_out && !load_pending;
+    /* O LW conclui no ciclo de load_pending. */
+    wire        user_commit = user_ready &&
+                              (load_pending ||
+                               (!load_from_ram && !halt && !is_in && !is_out));
+    wire        trap_timer  = user_commit && timer_en && (quantum == 6'd1);
+    wire        trap        = trap_hlt || trap_in || trap_out || trap_timer;
+    wire [31:0] pc_next;
+    wire [31:0] commit_next = load_pending ? load_pc_next : pc_next;
+    /* ctrl: bit 0 liga o timer, bit 1 recarrega o saldo. */
+    wire        ctrl_write  = memWrite && priv && (alu_y == 32'd4090) &&
+                              !hd_freeze && !load_pending;
 
     always @(posedge clk_cpu) begin
         if (rst) begin
-            kret      <= 32'd0;
-            armed     <= 1'b0;
+            user_mode <= 1'b0;
             epc       <= 32'd0;
             cause_reg <= 32'd0;
-        end else if (pc_load_we) begin
-            kret  <= pc_plus4;
-            armed <= 1'b1;
-        end else if (armed_return) begin
-            armed     <= 1'b0;
-            epc       <= pc;
-            cause_reg <= 32'd2;
+            timer_en  <= 1'b0;
+            quantum   <= QUANTUM;
+        end else begin
+            if (pc_load_we)
+                user_mode <= 1'b1;
+            else if (trap) begin
+                user_mode <= 1'b0;
+                cause_reg <= trap_hlt ? 32'd2 :
+                             trap_in  ? 32'd3 :
+                             trap_out ? 32'd4 : 32'd5;
+                epc       <= trap_hlt               ? pc :
+                             (trap_in || trap_out)  ? pc_plus4 :
+                                                      commit_next;
+            end
+
+            if (ctrl_write) begin
+                timer_en <= rf_b[0];
+                if (rf_b[1])
+                    quantum <= QUANTUM;
+            end else if (trap_timer)
+                quantum <= QUANTUM;
+            else if (user_commit && timer_en)
+                quantum <= quantum - 6'd1;
         end
     end
 
     /* ========================= DATA MEMORY =============================== */
     data_ram #(.ADDR_W(12)) DRAM (
         .clk     (clk_cpu),
-        .addr_a  (pc_load_we ? 12'd1042 : alu_y[11:0]),
-        .wdata_a (pc_load_we ? pc_plus4 : rf_b),
+        .addr_a  (alu_y[11:0]),
+        .wdata_a (rf_b),
         .rdata_a (data_rd),
-        .we_a    (((memWrite && is_ram && !hd_freeze) || pc_load_we) &&
-                  !load_pending),
+        .we_a    (memWrite && is_ram && !hd_freeze && !load_pending),
         .addr_b  (dma_ram_addr),
         .wdata_b (dma_ram_wdata),
         .rdata_b (dma_ram_rdata),
@@ -500,8 +542,7 @@ module Processador_GUI_MIPS #(
     wire [31:0] jump_target   = {6'b0, jaddr};
     wire [31:0] jr_target     = rf_a;
 
-    wire [31:0] pc_next = armed_return        ? kret :
-                          (halt | stall_io | hd_stall) ? pc :
+    assign pc_next      = (halt | stall_io | hd_stall) ? pc :
                           pc_load_we        ? rf_b :
                           jr                ? jr_target  :
                           jump              ? jump_target :
@@ -512,6 +553,8 @@ module Processador_GUI_MIPS #(
     always @(posedge clk_cpu) begin
         if (rst)
             pc <= 32'd0;
+        else if (trap)
+            pc <= TRAP_VEC;
         else if (load_pending)
             pc <= load_pc_next;
         else if (load_from_ram && !hd_freeze)
@@ -527,17 +570,17 @@ module Processador_GUI_MIPS #(
     reg [31:0] out_reg;
     always @(posedge clk_cpu) begin
         if (rst)         out_reg <= 32'd0;
-        else if (is_out && !hd_freeze && !load_pending) out_reg <= rf_a;
+        else if (is_out && priv && !hd_freeze && !load_pending) out_reg <= rf_a;
     end
 
     /* ========================= I/O VISUAL =============================== */
     // LEDR fornece feedback visual do estado da máquina:
     //   [9:0]  – eco dos switches (o que será lido pelo próximo IN)
-    //   [16]   – HALT  (programa terminou)
+    //   [16]   – HALT  (HLT em modo privilegiado)
     //   [17]   – WAIT  (executando IN ou OUT, aguardando KEY[1])
     assign LEDR[9:0]  = SW[9:0];
     assign LEDR[15:10] = 6'b0;
-    assign LEDR[16]   = halt;
+    assign LEDR[16]   = halt && priv;
     assign LEDR[17]   = stall_io;
 
     // HEX0..HEX6 mostram o último OUT em decimal (BCD):

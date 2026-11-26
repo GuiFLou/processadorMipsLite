@@ -1,0 +1,50 @@
+/* Kernel do tb_trap. Compilar com: ./compilador --txt tb_trap.cms
+ *
+ * Roda a folha 3584 com o timer desligado e depois a 3072 com o timer
+ * ligado. Cada trap anota a causa em 1300+i e o epc em 1400+i. O IN de
+ * usuario recebe 100 - 7k sem botao; o OUT vai para 1500+k. */
+
+int ntrap;
+int nin;
+int nout;
+
+void run(int pc)
+{
+    int k;
+    int c;
+
+    k = 0;
+    while (k < 18) {
+        mem_write(1024 + k, 0);
+        k = k + 1;
+    }
+    mem_write(1024, pc);
+    c = 0;
+    while (c != 2) {
+        dispatch();
+        c = mem_read(4089);
+        if (ntrap < 100) {
+            mem_write(1300 + ntrap, c);
+            mem_write(1400 + ntrap, mem_read(1024));
+            ntrap = ntrap + 1;
+        }
+        if (c == 3) {
+            mem_write(1025, 100 - (7 * nin));
+            nin = nin + 1;
+        }
+        if (c == 4) {
+            mem_write(1500 + nout, mem_read(1025));
+            nout = nout + 1;
+        }
+    }
+}
+
+void main(void)
+{
+    ntrap = 0;
+    nin = 0;
+    nout = 0;
+    run(3584);
+    mem_write(4090, 3);
+    run(3072);
+}
