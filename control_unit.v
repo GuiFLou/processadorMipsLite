@@ -10,11 +10,11 @@ module control_unit (
     output reg        branchNe,
     output reg        jump,
     output reg        jal,
-    output reg        jr,      // <‑‑ NOVO
-    output reg        halt,    // <‑‑ NOVO (para HLT)
-    output reg        is_in,   // <‑‑ NOVO (FI – IN  : escrita do regfile e PC tratados no top-level)
-    output reg        is_out,  // <‑‑ NOVO (FI – OUT : captura do valor para os displays no top-level)
-    output reg        isMultDiv, // <-- NOVO (MULT/DIV: habilita escrita em $hi/$lo no top-level)
+    output reg        jr,
+    output reg        halt,    // HLT
+    output reg        is_in,   // IN: escrita do regfile e PC tratados no top-level
+    output reg        is_out,  // OUT: captura do valor para os displays no top-level
+    output reg        isMultDiv, // MULT/DIV: habilita escrita em $hi/$lo no top-level
     output reg  [3:0] aluOp
 );
     always @* begin

@@ -113,7 +113,7 @@ O Verilog do topo usa `ADDR_W = 12`. `display_ctx` está em 4091 e o HD em 4092�
 |-----------|---------|-----|
 | 0–3071 | 3072 palavras, 12 setores | kernel residente |
 | 3072–3839 | 768 palavras, 3 setores | folha da vez: um programa |
-| 3840–4095 | 256 palavras | supervisor Assembly residente |
+| 3840–4095 | 256 palavras | livre, em zero. A trap fica no kernel, nas palavras 3–44 |
 
 O maior binário atual é o `sort` e cabe nas 768 palavras da folha, gravado a partir de 3072. O endereço 3071 é o salto de guarda do kernel.
 
@@ -122,7 +122,7 @@ O maior binário atual é o `sort` e cabe nas 768 palavras da folha, gravado a p
 | Endereços | Uso |
 |-----------|-----|
 | 0–1023 | dados e pilha do kernel (`$gp = 0`, prólogo `$sp = 1015`) |
-| 1024–1279 | mailbox e estado protegido do supervisor |
+| 1024–1279 | mailbox do kernel: contexto do usuário, ponto de volta e registradores do kernel |
 | 1280–1535 | buffer de um setor |
 | 1536–2303 | janela de dados do programa (`$gp = 1536`, `$sp = 2303`) |
 | 2304–4087 | reservado |
@@ -145,7 +145,7 @@ Ordem de cada contexto: PC, `$v0`, `$t0`–`$t9`, `$gp`, `$sp`, `$fp`, `$ra`, `$
 
 Armazenamento persistente fora da RAM/ROM, já instanciado no top-level. Acesso via MMIO, não via `LW`/`SW` direto no array. Durante as 256 palavras o PC e as escritas da CPU ficam parados; o PC avança uma vez junto com a última palavra. Na síntese, `CPU_DIV` é 5000, cerca de 5 kHz, `BTN_STABLE` é 1000000 e o LCD usa os tempos reais. O `tb_menu` encurta isso só na simulação. O Quartus lê `so.txt` e `hd_image.txt` do diretório do processador (`MISC_FILE` no `.qsf`).
 
-A imagem em `hd_image.txt` segue o layout abaixo. Os dez programas ocupam trios a partir do LBA `1 + 3×posição` e não vêm de `compilador/exemplos/`. As janelas dos PIDs 0–9 começam em `31 + 3×PID` e estão zeradas. A IMEM de reset é `so.txt`, com 4096 palavras: o kernel compilado nas palavras 0–1033 (rotina de trap em 3–44), NOP em 1034–3070, `J 3071` na palavra 3071 e zero em 3072–4095. O HD só aceita base de IMEM entre 3072 e 3584.
+A imagem em `hd_image.txt` segue o layout abaixo. Os dez programas ocupam trios a partir do LBA `1 + 3×posição` e não vêm de `compilador/exemplos/`. As janelas dos PIDs 0–9 começam em `31 + 3×PID` e estão zeradas. A IMEM de reset é `so.txt`, com 4096 palavras: o kernel compilado nas palavras 0–1768 (rotina de trap em 3–44), NOP em 1769–3070, `J 3071` na palavra 3071 e zero em 3072–4095. O HD só aceita base de IMEM entre 3072 e 3584.
 
 | | |
 |--|--|
@@ -191,11 +191,11 @@ Não há comando IMEM→HD. O código da folha da vez é descartado; a cópia pe
 
 ```
 Banco de regs   64 × 32       0–63
-IMEM          4096 × 32       0–3071 kernel | 3072–3839 folha | 3840–4095 supervisor
+IMEM          4096 × 32       0–3071 kernel | 3072–3839 folha | 3840–4095 livre
 RAM           4096 × 32       0–1023 kernel | 1024–1279 mailbox | 1280–1535 buffer
                               1536–2303 janela do programa | 4088–4095 MMIO
 HD sim         16384 × 32     setores 0–63; programas nos setores 1–30
-IMEM de reset   so.txt         4096 palavras; kernel em 0–1334; NOP até 3070; J 3071; resto zero
+IMEM de reset   so.txt         4096 palavras; kernel em 0–1768; NOP até 3070; J 3071; resto zero
 Verilog       4096 × 32       MMIO em 4088–4095; display_ctx em 4091; CPU_DIV 5000
 PC / hi / lo / out            fora do banco
 ```

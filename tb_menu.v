@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// Roda a imagem de reset so.txt: boas-vindas, menu, a area na opcao 1 e a
-// troca da folha. O IN e o OUT do programa viram trap; quem espera o KEY[1]
-// é o kernel. Se so.cms mudar, so.txt precisa ser remontado antes.
+// Roda a imagem de reset so.txt: boas-vindas, menu, a area na opcao 1,
+// dois fatoriais na opcao 2 e a troca da folha. O IN e o OUT do programa
+// viram trap; quem espera o KEY[1] é o kernel. Se so.cms mudar, so.txt
+// precisa ser remontado antes.
 module tb_menu;
     parameter BTN_STABLE = 3;
 
@@ -40,6 +41,15 @@ module tb_menu;
     integer fails;
     integer picks;
     integer redraw_pc;
+    integer nout;
+    integer sw_in;
+    integer saw0;
+    integer saw1;
+    integer saw_timer;
+    integer guard;
+    integer out0;
+    integer out1;
+    integer wdiff;
     reg     saw_stall;
 
     task pulse_key;
@@ -265,29 +275,82 @@ module tb_menu;
         pulse_key(1);
         wait_mode(8'd7);
         pulse_key(3);
-        pulse_key(3);
         @(posedge uut.clk_cpu);
-        if (uut.disp_sel !== 5'd2) begin
+        if (uut.disp_sel !== 5'd1) begin
             $display("FAIL quantos sel=%0d", uut.disp_sel);
             fails = fails + 1;
         end else
-            $display("PASS quantos N=3");
+            $display("PASS quantos N=2");
         pulse_key(1);
 
-        for (picks = 0; picks < 3; picks = picks + 1) begin
-            wait_mode(8'd6);
-            wait_rearm();
-            if (uut.disp_mode !== 8'd6) begin
-                $display("FAIL escolha %0d caiu no modo %0d", picks, uut.disp_mode);
-                fails = fails + 1;
+        wait_mode(8'd6);
+        wait_id(10'd1);
+        pulse_key(3);
+        pulse_key(3);
+        wait_id(10'd3);
+        $display("PASS lista no fatorial");
+        pulse_key(1);
+        wait_mode(8'd6);
+        wait_rearm();
+        wait_id(10'd3);
+        pulse_key(1);
+
+        wait_mode(8'd3);
+        if (uut.disp_id !== 10'd3 || uut.disp_pid !== 4'd0) begin
+            $display("FAIL rodada: id=%0d pid=%0d", uut.disp_id, uut.disp_pid);
+            fails = fails + 1;
+        end else
+            $display("PASS rodada comeca no fatorial, pid 0");
+
+        nout = 0;
+        sw_in = 5;
+        saw0 = 0;
+        saw1 = 0;
+        saw_timer = 0;
+        guard = 0;
+        while (guard < 2000000 && nout < 2) begin
+            @(posedge uut.clk_cpu);
+            #1;
+            guard = guard + 1;
+            if (uut.disp_mode === 8'd3 && uut.disp_pid === 4'd0)
+                saw0 = 1;
+            if (uut.disp_mode === 8'd3 && uut.disp_pid === 4'd1)
+                saw1 = 1;
+            if (uut.cause_reg === 32'd5)
+                saw_timer = 1;
+            if (uut.stall_in) begin
+                SW = sw_in;
+                if (sw_in == 5)
+                    sw_in = 3;
+                pulse_key(1);
+            end else if (uut.stall_out) begin
+                /* out_reg grava na borda em que o OUT já está no ar. */
+                @(posedge uut.clk_cpu);
+                #1;
+                if (nout == 0)
+                    out0 = uut.out_reg;
+                else
+                    out1 = uut.out_reg;
+                nout = nout + 1;
+                pulse_key(1);
             end
-            pulse_key(1);
         end
-        wait_mode(8'd5);
-        $display("PASS tres escolhas e erro");
-        /* Enter no SW que troca ERR por MENU não pode confirmar o MENU. */
+        if (nout != 2 ||
+            !((out0 == 120 && out1 == 6) || (out0 == 6 && out1 == 120))) begin
+            $display("FAIL fatoriais out=%0d depois %0d (n=%0d ciclos=%0d)",
+                     out0, out1, nout, guard);
+            fails = fails + 1;
+        end else
+            $display("PASS fatoriais 120 e 6");
+        if (saw0 != 1 || saw1 != 1 || saw_timer != 1) begin
+            $display("FAIL preempcao pid0=%0d pid1=%0d timer=%0d",
+                     saw0, saw1, saw_timer);
+            fails = fails + 1;
+        end else
+            $display("PASS preempcao alterna o PID");
+
+        /* Enter no SW que troca RUN por MENU não pode confirmar o MENU. */
         fork
-            pulse_key(1);
             begin
                 wait_disp_sw(8'd1);
                 enter_now();
@@ -300,6 +363,17 @@ module tb_menu;
             fails = fails + 1;
         end else
             $display("PASS troca de modo zera o Enter coincidente");
+
+        wdiff = 0;
+        for (n = 0; n < 768; n = n + 1)
+            if (uut.HD.storage[(31 * 256) + n] !==
+                uut.HD.storage[(34 * 256) + n])
+                wdiff = 1;
+        if (wdiff != 1) begin
+            $display("FAIL janelas 31 e 34 iguais");
+            fails = fails + 1;
+        end else
+            $display("PASS janelas dos dois PIDs diferentes");
 
         pulse_key(1);
         wait_mode(8'd6);

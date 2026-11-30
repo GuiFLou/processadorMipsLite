@@ -82,10 +82,19 @@ module Processador_GUI_MIPS #(
         rst_sync_0 <= rst_db;
         rst_sync_1 <= rst_sync_0;
     end
-    wire rst = rst_sync_1;
+
+    // 3) Ao ligar a placa, 15 ciclos de clk_cpu em reset, como um KEY[0].
+    reg  [3:0] por_cnt = 4'd0;
+    wire       por     = ~&por_cnt;
+    always @(posedge clk_cpu)
+        if (por)
+            por_cnt <= por_cnt + 4'd1;
+
+    wire rst = rst_sync_1 | por;
 
     /* ========================= BOTÃO "ENTER" (KEY[1]) =================== */
-    // O IN pausa o PC até o usuário apertar KEY[1]. O fluxo é:
+    // Em modo privilegiado, o IN pausa o PC até o usuário apertar KEY[1].
+    // O fluxo é:
     //   1) debounce no domínio rápido (CLOCK_50)
     //   2) sincronização de 2 FFs no domínio clk_cpu
     //   3) detector de borda → pulso de EXATAMENTE 1 ciclo de clk_cpu
@@ -139,6 +148,7 @@ module Processador_GUI_MIPS #(
 
     /* ========================= PROGRAM COUNTER =========================== */
     reg  [31:0] pc;
+    wire [31:0] pc_d;
     wire [31:0] pc_plus4 = pc + 32'd1;
 
     /* ========================= INSTRUCTION MEMORY ======================== */
@@ -148,7 +158,7 @@ module Processador_GUI_MIPS #(
     wire        dma_imem_we;
     inst_mem_rw #(.ADDR_W(12), .FILENAME(ROM_FILE)) IMEM (
         .clk     (clk_cpu),
-        .addr_a  (pc[11:0]),
+        .addr_a  (pc_d[11:0]),
         .rdata_a (instr),
         .addr_b  (dma_imem_addr),
         .wdata_b (dma_imem_wdata),
@@ -476,9 +486,10 @@ module Processador_GUI_MIPS #(
                 disp_sel <= 5'd0;
         end else if (enter_pulse) begin
             /* KEY[1] confirma a tela. No ciclo em que solta IN/OUT, is_in/is_out
-             * ainda valem 1, então esse Enter não liga o ack. O ramo inteiro
-             * fica na frente das setas: stall_io cai nesse ciclo. */
-            if (!is_in && !is_out)
+             * ainda valem 1, então esse Enter não liga o ack. Em modo usuário
+             * o botão é ignorado. O ramo inteiro fica na frente das setas:
+             * stall_io cai nesse ciclo. */
+            if (!is_in && !is_out && priv)
                 disp_ack <= 1'b1;
         end else if (!stall_io && (disp_nitems > 5'd1)) begin
             if (left_pulse) begin
@@ -493,7 +504,7 @@ module Processador_GUI_MIPS #(
 
     always @(posedge clk_cpu) begin
         if (rst || (memWrite && is_disp_ctx && !hd_freeze && !load_pending) ||
-            (enter_pulse && !is_in && !is_out))
+            (enter_pulse && !is_in && !is_out && priv))
             disp_seen <= 1'b0;
         else if (memToReg && is_disp_ctx && disp_ack && !load_pending)
             disp_seen <= 1'b1;
@@ -550,18 +561,15 @@ module Processador_GUI_MIPS #(
                                               pc_plus4;
 
     /* ========================= PC REGISTER ============================== */
-    always @(posedge clk_cpu) begin
-        if (rst)
-            pc <= 32'd0;
-        else if (trap)
-            pc <= TRAP_VEC;
-        else if (load_pending)
-            pc <= load_pc_next;
-        else if (load_from_ram && !hd_freeze)
-            pc <= pc;
-        else
-            pc <= pc_next;
-    end
+    // pc_d também endereça a IMEM, que lê na mesma borda.
+    assign pc_d = rst                         ? 32'd0 :
+                  trap                        ? TRAP_VEC :
+                  load_pending                ? load_pc_next :
+                  (load_from_ram && !hd_freeze) ? pc :
+                                                pc_next;
+
+    always @(posedge clk_cpu)
+        pc <= pc_d;
 
     /* ========================= REGISTRADOR DE OUT ======================= */
     // Captura o operando do OUT (FI – campo Reg = bits 25:20 → rf_a) no

@@ -2,7 +2,7 @@
 
 Este documento define **tudo que o processador precisa implementar** para executar corretamente os binários gerados pelo compilador C‑. Ele é a referência autoritativa para a implementação/revisão do processador em Verilog.
 
-Os exemplos de codificação vêm de arquivos que existem no repositório: os dez programas do alvo `os-user` gravados em `hd_image.txt` (setores 20–29) e o binário legado `processador/gcd.txt`, anterior ao `$fp` e ao NOP de tamanho. Os binários legados `teste`, `teste2`, `fatorial` e `sort` citados em versões anteriores deste arquivo não estão mais no repositório. O mapa de memória e o MMIO completos estão em `../../so/docs/CONTEXT.md`; a simulação está descrita em `../README.md`.
+Os exemplos de codificação vêm de arquivos que existem no repositório: os dez programas do alvo `os-user` gravados em `hd_image.txt` (trios a partir do LBA `1 + 3×posição`) e o binário legado `processador/gcd.txt`, anterior ao `$fp` e ao NOP de tamanho. Os binários legados `teste`, `teste2`, `fatorial` e `sort` citados em versões anteriores deste arquivo não estão mais no repositório. O mapa de memória e o MMIO completos estão em `../../so/docs/CONTEXT.md`; a simulação está descrita em `../README.md`.
 
 ---
 
@@ -192,7 +192,7 @@ O banco tem **64 registradores** de 32 bits. O compilador utiliza os seguintes:
 3. **$lo e $hi** devem ser lidos por MOVE (`move $tN,$lo` → `MOVE RD=$tN, RS=$lo`)
 4. **$ra** deve ser escrito por JAL com `PC + 1`
 5. **$gp** começa em 0: o reset (síncrono) zera o banco inteiro
-6. **$sp** começa em 1023: o reset grava esse valor no registrador 29. O prólogo do alvo padrão troca por 1015 e o do `os-user` por 1791
+6. **$sp** começa em 1023: o reset grava esse valor no registrador 29. O prólogo do alvo padrão troca por 1015 e o do `os-user` por 2303
 
 O banco (`regfile64.v`) tem leitura combinacional e escrita síncrona na borda do `clk_cpu`.
 
@@ -226,7 +226,7 @@ $gp + 0..9:   vet[10] (vetor global; endereços 1536..1545 no os-user)
 frame:        parâmetros em offsets positivos de $fp, locais em offsets negativos
 ```
 
-No alvo padrão `$gp` é 0 e a pilha começa em 1015; no `os-user`, `$gp` é 1536 e a pilha começa em 1791. A pilha cresce para baixo com `addi $sp,$sp,-1`.
+No alvo padrão `$gp` é 0 e a pilha começa em 1015; no `os-user`, `$gp` é 1536 e a pilha começa em 2303. A pilha cresce para baixo com `addi $sp,$sp,-1`.
 
 ### 5.4 HD simulado e DMA para RAM
 
@@ -234,32 +234,30 @@ O módulo `hd_sim` representa um HD com 64 setores de 256 palavras de 32 bits.
 Internamente, as 16.384 palavras são armazenadas de forma linear. O conteúdo
 inicial é zerado e pode ser substituído por um arquivo definido no parâmetro
 `HD_FILE`. O valor padrão é `hd_image.txt`, com 16.384 linhas: catálogo no
-setor 0, NOP nos setores 1–12, os binários recompilados nos setores 20–29 e
-zero no restante de cada setor e nos demais. Durante a
+setor 0, dez programas em trios a partir do LBA `1 + 3×posição`, janelas dos
+PIDs 0–9 a partir de `31 + 3×PID` e a janela limpa nos setores 61–63. Durante a
 compilação do Quartus, o `$readmemb` de `hd_sim.v` usa esse arquivo para
 inicializar o armazenamento do HD.
 
 Layout inicial dos programas:
 
-| Setor | Programa |
-|-------|----------|
-| 20 | `area_triangulo` |
-| 21 | `busca_linear` |
-| 22 | `fatorial` |
-| 23 | `fibonacci` |
-| 24 | `gcd` |
-| 25 | `media` |
-| 26 | `numero_primo` |
-| 27 | `potencia` |
-| 28 | `soma_digitos` |
-| 29 | `sort` |
+| LBA inicial | Programa |
+|-------------|----------|
+| 1 | `area_triangulo` |
+| 4 | `busca_linear` |
+| 7 | `fatorial` |
+| 10 | `fibonacci` |
+| 13 | `gcd` |
+| 16 | `media` |
+| 19 | `numero_primo` |
+| 22 | `potencia` |
+| 25 | `soma_digitos` |
+| 28 | `sort` |
 
-Na imagem, os programas ocupam os setores 20–29, cada um no início do seu
-setor. Esses binários são os do alvo `os-user` e não saem de
-`compilador/exemplos/`. Os setores 1–12 guardam NOP e o salto de guarda na
-palavra 3071. A IMEM de reset é `processador/so.txt`: 4096 palavras, kernel
-compilado em 0–1334, NOP em 1335–3070, `J 3071` na palavra 3071 e zero em
-3072–4095. O supervisor ainda não existe. O Quartus lê `so.txt` e
+Na imagem, cada binário ocupa o começo do seu trio. Esses binários são os do alvo `os-user` e não saem de
+`compilador/exemplos/`. A IMEM de reset é `processador/so.txt`: 4096 palavras, kernel
+compilado em 0–1768, NOP em 1769–3070, `J 3071` na palavra 3071 e zero em
+3072–4095. Não há supervisor: a trap fica nas palavras 3–44 do kernel. O Quartus lê `so.txt` e
 `hd_image.txt` do diretório do processador (`MISC_FILE` no `.qsf`).
 
 O HD é controlado por quatro endereços MMIO (4092–4095). O LCD usa **4091**
@@ -327,7 +325,7 @@ na folha da vez. O endereço da palavra A do binário na IMEM é `3072 + A`.
 │010111│00000000000000000001001010│ = NOP; tamanho total 74 palavras
 ```
 
-As palavras 1 e 2 são o prólogo `addi $gp,$zero,1536` e `addi $sp,$zero,1791`.
+As palavras 1 e 2 são o prólogo `addi $gp,$zero,1536` e `addi $sp,$zero,2303`.
 
 **Mesmo binário, addr 3:**
 ```
@@ -596,7 +594,7 @@ Endereços relativos ao início do binário; na folha, some 3072.
 ```
 Addr 0:  nop 74            → tamanho total (o processador executa como NOP)
 Addr 1:  addi $gp,$zero,1536
-Addr 2:  addi $sp,$zero,1791
+Addr 2:  addi $sp,$zero,2303
 Addr 3:  j 3122            → main (addr 50)
 Addr 4:  gcd:              → prólogo com $ra e $fp
          ...                (corpo, com jr $ra em addr 24 e 49)
@@ -749,7 +747,7 @@ Todos passam no Icarus Verilog. Os comandos estão em `../README.md`.
 
 | Teste | O que confere |
 |-------|---------------|
-| `tb_hd_map` | Assinatura do catálogo em `hd_image.txt`; base 3833 recusada para RAM; bases 0 e 3840 recusadas para IMEM; setor 20 copiado para a IMEM em 3072. |
+| `tb_hd_map` | Assinatura do catálogo em `hd_image.txt`; base 3833 recusada para RAM; bases 0 e 3840 recusadas para IMEM; setor 1 copiado para a IMEM em 3072. |
 | `tb_hd_stall` | `SW` em `hd_cmd` segura o PC durante a transferência; o PC avança uma vez e a instrução seguinte executa. |
 | `tb_lcd` | `display_ctx` (4091), KEY[1]–KEY[3], o Enter de `IN` sem ack, as telas; sentinela 99 em 4088 fora da folha não desvia e a leitura dá 0; 8187 não é alias. |
 | `tb_trap` | Kernel com `dispatch()`: proteção da janela e do MMIO em modo usuário, causa 2 com `epc` no `HLT`, `sort` com o timer ligado (traps de `IN`/`OUT` sem stall, timer a cada 50 instruções, saída ordenada). |

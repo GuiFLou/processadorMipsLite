@@ -48,7 +48,7 @@ module tb_trap;
 
     integer n, k, fails;
     integer commits, ntimer, bad_quantum, nin, nout;
-    reg     saw_prot_hlt, prot_bad, user_stall;
+    reg     saw_prot_hlt, prot_bad, user_stall, key_tested, key_bad;
 
     initial CLOCK_50 = 1'b0;
     always #10 CLOCK_50 = ~CLOCK_50;
@@ -78,6 +78,25 @@ module tb_trap;
                 uut.RF.rf[12] !== 32'd99 || uut.timer_en)
                 prot_bad = 1'b1;
         end
+    end
+
+    /* KEY[1] apertado durante o programa não confirma o LCD. */
+    initial begin
+        key_tested = 1'b0;
+        key_bad = 1'b0;
+        wait (ntimer == 5);
+        @(posedge uut.clk_cpu);
+        #1;
+        while (!(uut.user_mode && !uut.is_in && !uut.is_out)) begin
+            @(posedge uut.clk_cpu);
+            #1;
+        end
+        force uut.enter_pulse = 1'b1;
+        @(posedge uut.clk_cpu);
+        #1;
+        release uut.enter_pulse;
+        key_tested = 1'b1;
+        key_bad = (uut.disp_ack !== 1'b0);
     end
 
     initial begin
@@ -173,6 +192,12 @@ module tb_trap;
             fails = fails + 1;
         end else
             $display("PASS IN/OUT de usuario sem stall e sem 7-seg");
+
+        if (!key_tested || key_bad) begin
+            $display("FAIL KEY[1] em modo usuario: testado=%b ack=%b", key_tested, uut.disp_ack);
+            fails = fails + 1;
+        end else
+            $display("PASS KEY[1] em modo usuario nao confirma o LCD");
 
         if (fails == 0)
             $display("PASS tb_trap");

@@ -32,8 +32,8 @@ resumo das memórias em [`context/MEMORIAS.md`](context/MEMORIAS.md).
 ## Imagens de memória
 
 - `so.txt`: imagem de reset da IMEM, com 4096 linhas, lida também pelo
-  `tb_menu`. As palavras 0–1033 são
-  o kernel compilado (iguais a `../so/src/so.txt`), 1034–3070 são NOP, a 3071
+  `tb_menu`. As palavras 0–1768 são
+  o kernel compilado (iguais a `../so/src/so.txt`), 1769–3070 são NOP, a 3071
   é `J 3071` e 3072–4095 ficam em zero. Nenhum script do repositório monta
   esse arquivo. A receita de shell que gera o arquivo atual, byte a byte, está
   em `../so/docs/CONTEXT.md`, na seção "Construção das imagens iniciais".
@@ -43,8 +43,8 @@ resumo das memórias em [`context/MEMORIAS.md`](context/MEMORIAS.md).
   Setores 31–60: janelas dos PIDs 0–9, zeradas. O resto fica em zero.
   `../compilador/reset_tests.sh --target=os-user` regrava esses trios e zera
   as janelas.
-- `../so/src/so.txt`: o kernel sozinho, 1034 palavras, origem das palavras
-  0–1033 de `so.txt`. As palavras 3–44 são a rotina de trap (`_trap` e
+- `../so/src/so.txt`: o kernel sozinho, 1769 palavras, origem das palavras
+  0–1768 de `so.txt`. As palavras 3–44 são a rotina de trap (`_trap` e
   `_resume`) que o compilador emite porque o kernel usa `dispatch()`. É gerado pelo compilador e ignorado pelo git do
   repositório `so/`:
 
@@ -52,9 +52,6 @@ resumo das memórias em [`context/MEMORIAS.md`](context/MEMORIAS.md).
   cd ../so/src
   ../../compilador/compilador --txt so.cms
   ```
-
-- `gcd.txt`: binário legado do `gcd` (58 palavras, sem NOP de tamanho), usado
-  só como arquivo de inicialização da IMEM no `tb_hd_map`.
 
 O Quartus lê `so.txt` e `hd_image.txt` deste diretório (`MISC_FILE` no
 `.qsf`). As duas imagens só entram na configuração da FPGA: KEY[0] zera o PC,
@@ -111,17 +108,16 @@ Cada teste imprime uma linha `PASS` ou `FAIL` por verificação e termina com
 
 | Teste | Programa | O que confere |
 |-------|----------|---------------|
-| `tb_hd_map` | `gcd.txt` na IMEM | Assinatura do catálogo no `hd_image.txt`; base 3833 recusada para RAM; bases 0 e 3840 recusadas para IMEM; setor 20 copiado para a IMEM em 3072, conferido com a palavra 5120. |
-| `tb_hd_stall` | `tb_hd_stall.txt` | O `SW` em `hd_cmd` segura o PC durante a transferência, o PC avança uma vez e o setor 20 chega à folha. |
+| `tb_hd_map` | `so.txt` na IMEM | Assinatura do catálogo no `hd_image.txt`; base 3833 recusada para RAM; bases 0 e 3840 recusadas para IMEM; setor 1 copiado para a IMEM em 3072. |
+| `tb_hd_stall` | `tb_hd_stall.txt` | O `SW` em `hd_cmd` segura o PC durante a transferência, o PC avança uma vez e o setor 1 chega à folha. |
 | `tb_lcd` | `tb_lcd_mmio.txt` | `display_ctx` em 4091: escrita e leitura, KEY[2]/KEY[3], ack do KEY[1], o Enter de um `IN` sem ack, telas do catálogo; `SW` de um sentinela em 4088 fora da folha não desvia e lê 0; 8187 não é alias de 4091. |
 | `tb_trap` | `tb_trap.txt` | Kernel com `dispatch()`. Uma folha montada pelo teste em 3584 roda com o timer desligado: escrita fora de 1536–2303 some, leitura fora dá 0, `SW` em 4090 e em 4088 é ignorado e o `HLT` dá causa 2 com `epc` no próprio `HLT`. Depois o `sort` do setor 28 roda em 3072 com o timer ligado: 10 traps de `IN` e 10 de `OUT` sem stall nem 7-seg, todas as traps de timer depois de exatamente 50 instruções e a saída ordenada. |
-| `tb_menu` | `so.txt` | Imagem de reset real: boas-vindas, menu, opção 1 com a área (dois `IN` em trap, contexto salvo em 1024–1041, `OUT` 12), volta ao menu com `$gp` 0, opção 2 com ERR e um segundo programa na folha. Um Enter no ciclo do `SW` que redesenha a lista, ou entre o último `LW` do ack e esse `SW`, vale; um Enter no `SW` que troca ERR por MENU não confirma o MENU. |
+| `tb_menu` | `so.txt` | Imagem de reset real: boas-vindas, menu, opção 1 com a área (dois `IN` em trap, contexto salvo em 1024–1041, `OUT` 12), volta ao menu com `$gp` 0, opção 2 com dois fatoriais (saídas 120 e 6, PID alternando, janelas 31–33 e 34–36 diferentes) e um segundo programa na folha. Um Enter no ciclo do `SW` que redesenha a lista, ou entre o último `LW` do ack e esse `SW`, vale; um Enter no `SW` que troca RUN por MENU não confirma o MENU. |
 | `tb_rom` | parâmetro `ROM` | Uma ROM solta do alvo padrão roda até o `HLT`. Cada `IN` recebe o próximo `+INk` nos switches e cada `OUT` é comparado com `+OUTk`; `+NOUT` confere a quantidade. Os programas de prova estão em `../compilador/testes/`, com o comando no README do compilador. |
 
 ## Estado e riscos
 
-- A Fase 1 e o corte da Fase 2 (um programa por trap) passam em simulação.
-  Ainda não foram validados na placa.
+- A Fase 1 e a Fase 2 passam em simulação. Ainda não foram validadas na placa.
 - O último fit e o `.sof` em `output_files/` são de 2–3 de junho de 2026,
   anteriores ao mapa de 4096 palavras. Esse fit usou 0 bits de memória
   embarcada.
@@ -132,5 +128,6 @@ Cada teste imprime uma linha `PASS` ou `FAIL` por verificação e termina com
   elementos lógicos do EP4CE115. O `hd_sim` já usa `(* ramstyle = "M9K" *)`
   com leitura síncrona. Antes de gravar a placa é preciso sintetizar de novo
   e conferir o relatório de memória.
-- O hardware da Fase 2 está completo. O kernel ainda roda um processo por
-  vez, com o timer desligado; o round-robin da opção 2 é o próximo passo.
+- O hardware da Fase 2 está completo. O kernel despacha até dez processos
+  em round-robin; com um só pronto o timer fica desligado. A síntese na
+  placa continua pendente.

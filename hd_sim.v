@@ -97,7 +97,6 @@ module hd_sim #(
     reg [WORD_COUNT_W-1:0] ram_write_count;
     reg [2:0]              state;
 
-    // A leitura do HD e sincrona para permitir inferencia de block RAM.
     // O estado DRAIN mantem a ultima palavra valida ate a escrita na RAM.
     reg [DATA_W-1:0]     hd_read_data;
     reg [RAM_ADDR_W-1:0] hd_read_ram_addr;
@@ -135,6 +134,19 @@ module hd_sim #(
     assign imem_wdata_b = hd_read_data;
     assign imem_we_b    = hd_read_valid && active_dest_imem;
 
+    // O storage fica num bloco proprio, sem reset e com leitura sincrona,
+    // para o Quartus inferir M9K.
+    wire storage_rd = (state == STATE_HD_TO_RAM);
+    wire storage_we = (state == STATE_RAM_TO_HD_STREAM) ||
+                      (state == STATE_RAM_TO_HD_DRAIN);
+
+    always @(posedge clk) begin
+        if (storage_we)
+            storage[hd_ram_write_addr] <= ram_rdata_b;
+        if (storage_rd)
+            hd_read_data <= storage[hd_read_word_addr];
+    end
+
     wire accept = (state == STATE_IDLE) && cmd_write &&
                   command_valid && sector_valid && address_valid;
     wire retire = (state == STATE_HD_DRAIN) ||
@@ -154,7 +166,6 @@ module hd_sim #(
             word_count     <= {WORD_COUNT_W{1'b0}};
             ram_write_count <= {WORD_COUNT_W{1'b0}};
             state           <= STATE_IDLE;
-            hd_read_data    <= {DATA_W{1'b0}};
             hd_read_ram_addr <= {RAM_ADDR_W{1'b0}};
             hd_read_valid   <= 1'b0;
         end else begin
@@ -185,7 +196,6 @@ module hd_sim #(
                 end
 
                 STATE_HD_TO_RAM: begin
-                    hd_read_data     <= storage[hd_read_word_addr];
                     hd_read_ram_addr <= ram_word_addr;
                     hd_read_valid    <= 1'b1;
 
@@ -216,7 +226,6 @@ module hd_sim #(
 
                 STATE_RAM_TO_HD_STREAM: begin
                     // Grava a resposta anterior enquanto solicita a proxima.
-                    storage[hd_ram_write_addr] <= ram_rdata_b;
                     if (word_count == SECTOR_SZ - 1) begin
                         ram_write_count <= word_count;
                         state <= STATE_RAM_TO_HD_DRAIN;
@@ -228,7 +237,6 @@ module hd_sim #(
 
                 STATE_RAM_TO_HD_DRAIN: begin
                     // A palavra 255 ficou no registrador de saida da RAM.
-                    storage[hd_ram_write_addr] <= ram_rdata_b;
                     word_count <= {WORD_COUNT_W{1'b0}};
                     ram_write_count <= {WORD_COUNT_W{1'b0}};
                     state <= STATE_IDLE;

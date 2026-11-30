@@ -35,14 +35,14 @@
 
 **Comando do alvo padrão:** `./compilador --txt exemplos/<nome>.cms`
 
-Esse comando regenera a ROM solta. `exemplos/` não é a imagem que o SO executa. Os binários da folha estão nos setores 20–29 de `processador/hd_image.txt`. `reset_tests.sh` sem flag regenera `exemplos/`. Com `--target=os-user` grava só esses setores e não mexe na pasta.
+Esse comando regenera a ROM solta. `exemplos/` não é a imagem que o SO executa. Os binários da folha estão em trios a partir do LBA `1 + 3×posição` em `processador/hd_image.txt`. `reset_tests.sh` sem flag regenera `exemplos/`. Com `--target=os-user` grava esses trios e não mexe na pasta.
 
 **Alvos.** A linha de comando aceita só o alvo padrão e `--target=os-user`; qualquer outro `--target=` é recusado. Não existe `os-kernel`.
 
 - Padrão: o `.s` começa com `addi $sp,$zero,1015` e `j main`; `$gp` não é inicializado (fica no 0 do reset) e os saltos saem a partir de 0. O kernel `so.cms` é compilado neste alvo.
 - `os-user`: o `.s` começa com `addi $gp,$zero,1536`, `addi $sp,$zero,2303` e `j main`. O encoder soma 3072 a cada `J` e `JAL`; `BEQ` e `BNE` continuam relativos. Binário acima de 768 palavras é recusado. Chamadas a `loadHD`, `loadROM`, `storeHD`, `lcdshow`, `lcdack`, `lcdsel`, `dispatch`, `mem_read` e `mem_write` são erro de semântica.
 
-Nos dois alvos o encoder põe na palavra 0 um NOP cujo campo de 26 bits é o tamanho total do binário e garante um `HLT` na última palavra. O kernel em `so/src/so.txt` também tem esse cabeçalho (`NOP 1034`) e termina em `HLT`.
+Nos dois alvos o encoder põe na palavra 0 um NOP cujo campo de 26 bits é o tamanho total do binário e garante um `HLT` na última palavra. O kernel em `so/src/so.txt` também tem esse cabeçalho (`NOP 1769`) e termina em `HLT`.
 
 `loadHD`, `storeHD` e `loadROM` usam 4092–4095 e devolvem 0 quando `hd_status` é done e 1 quando é erro. `void dispatch()` grava os 17 registradores do kernel em 1043–1059, faz `jal _resume` e, na volta pela próxima trap, restaura-os com `LW`. Quando o programa usa `dispatch()`, o compilador emite `_trap` e `_resume` logo depois de `j main`, de modo que `_trap` cai na palavra 3, o vetor do hardware.
 
@@ -173,7 +173,7 @@ O `fatorial.cms` atual lê `n` com `input()`.
 ### 5.1 Convenções implementadas
 
 **Registradores utilizados:**
-- `$t0`–`$t9`: temporários (`tN` vira `$t(N % 10)`)
+- `$t0`–`$t9`: temporários. Cada `tN` recebe um `$t` livre na definição e o devolve no último uso. Os vivos depois de um `jal` vão para o frame e voltam depois da chamada.
 - `$gp`: base das variáveis globais
 - `$sp`: ponteiro de pilha (argumentos de chamada, `$ra`, `$fp` salvos e locais)
 - `$fp`: base do frame da função atual (parâmetros e locais)
@@ -265,7 +265,7 @@ L1:
     hlt
 ```
 
-No alvo `os-user`, a primeira instrução vira `addi $gp,$zero,1536` seguida de `addi $sp,$zero,1791`, e o encoder soma 3072 a cada `J` e `JAL`. `BEQ` e `BNE` não recebem essa base.
+No alvo `os-user`, a primeira instrução vira `addi $gp,$zero,1536` seguida de `addi $sp,$zero,2303`, e o encoder soma 3072 a cada `J` e `JAL`. `BEQ` e `BNE` não recebem essa base.
 
 ---
 
@@ -276,7 +276,7 @@ No alvo `os-user`, a primeira instrução vira `addi $gp,$zero,1536` seguida de 
 1. **Leitura:** cada linha do `.s` é interpretada uma vez. Labels (inclusive dot-labels `.L_eq_*`, `.L_ne_*`, `.L_hd_poll_*`) recebem o endereço da próxima instrução **mais 1**, porque a palavra 0 é reservada para o cabeçalho
 2. **Montagem:** cada instrução vira uma palavra de 32 bits segundo o formato do ISA
 3. **Cabeçalho e fim:** a palavra 0 é `NOP` com o tamanho total `N` no campo de 26 bits; se a última instrução do `.s` não for `hlt`, o encoder acrescenta um `HLT` na palavra `N-1`. `N` inclui o NOP e o HLT
-4. **Alvo `os-user`:** soma 3072 a cada `J`/`JAL` e recusa `N` > 256
+4. **Alvo `os-user`:** soma 3072 a cada `J`/`JAL` e recusa `N` > 768
 5. O binário é gravado num `.tmp` e renomeado no fim; se alguma instrução falhar, o binário não é escrito
 
 ### 6.2 Formatos implementados
@@ -364,14 +364,14 @@ Alvo padrão, arquivos de `compilador/exemplos/`. As instruções assembly não 
 
 ## 8. Memória de dados — layout via $gp
 
-O `$gp` é a base das globais. No alvo padrão ele permanece 0, o valor do reset. No alvo `os-user` o prólogo o coloca em 1536, início da janela 1536–1791. Cada variável global recebe um offset fixo (`memloc`) da tabela de símbolos, somado a essa base.
+O `$gp` é a base das globais. No alvo padrão ele permanece 0, o valor do reset. No alvo `os-user` o prólogo o coloca em 1536, início da janela 1536–2303. Cada variável global recebe um offset fixo (`memloc`) da tabela de símbolos, somado a essa base.
 
 **Exemplo — sort.cms:**
 ```
 $gp + 0..9  → vet[10] (vetor global, 10 palavras)
 ```
 
-Locais e parâmetros ficam no frame da função (seção 9), não em `$gp`. A análise semântica ainda atribui um `memloc` a locais e funções; no `os-user` ela recusa programas que ocupem mais de 256 posições (`dataUsed > 256`, em `analyze.c`), mas essa conta não inclui a pilha.
+Locais e parâmetros ficam no frame da função (seção 9), não em `$gp`. A análise semântica ainda atribui um `memloc` a locais e funções; no `os-user` ela recusa programas cujos dados estáticos passem de 640 palavras (`dataUsed > 640`, 768 menos 128 de pilha, em `analyze.c`).
 
 ---
 
@@ -400,5 +400,5 @@ Como os parâmetros e locais são lidos por `$fp`, pushes de argumentos de subch
 
 ## 10. Limitações conhecidas
 
-- **Temporários:** `tN` vira `$t(N % 10)` e nada salva `$t0`–`$t9` antes de um `jal`. Uma expressão que usa um temporário depois de uma chamada, como `n * fat(n-1)`, lê o valor sobrescrito pela chamada interna. O `so.cms` e os dez programas de `exemplos/` não são afetados.
-- **Pilha no `os-user`:** globais e pilha dividem a janela 1536–1791 e o limite `dataUsed > 256` não considera a pilha. Um programa com muitos dados e chamadas profundas pode ter a pilha sobre as globais sem aviso.
+- **Temporários:** cada `tN` recebe um `$t` livre e o devolve no último uso. Os que continuam vivos depois de um `jal` são gravados no frame e relidos depois da chamada. Mais de dez temporários vivos ao mesmo tempo é erro de compilação.
+- **Pilha no `os-user`:** globais e pilha dividem a janela 1536–2303. O limite `dataUsed > 640` reserva 128 palavras para a pilha.

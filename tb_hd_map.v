@@ -40,13 +40,13 @@ module tb_hd_map;
         .addr_b(ram_addr), .wdata_b(ram_wdata), .rdata_b(ram_rdata), .we_b(ram_we)
     );
 
-    inst_mem_rw #(.FILENAME("gcd.txt")) imem (
+    inst_mem_rw #(.FILENAME("so.txt")) imem (
         .clk(clk),
         .addr_a(12'd0), .rdata_a(),
         .addr_b(imem_addr), .wdata_b(imem_wdata), .we_b(imem_we)
     );
 
-    integer fails, n;
+    integer fails, n, bad;
 
     initial clk = 1'b0;
     always #5 clk = ~clk;
@@ -59,12 +59,14 @@ module tb_hd_map;
     endtask
 
     // HD -> IMEM só aceita base na folha: 0 alcançaria o kernel e 3840
-    // passaria da última folha.
+    // passaria da última folha. 3840 começa com um valor marcado, para uma
+    // cópia indevida do setor 1 aparecer.
     task imem_refused(input [31:0] base);
         reg [31:0] before;
         begin
+            imem.mem[base] = 32'hDEADBEEF;
             before = imem.mem[base];
-            sector_in = 32'd20;
+            sector_in = 32'd1;
             sector_w = 1'b1;
             step();
             sector_w = 1'b0;
@@ -126,7 +128,9 @@ module tb_hd_map;
         imem_refused(32'd0);
         imem_refused(32'd3840);
 
-        sector_in = 32'd20;
+        for (n = 0; n < 256; n = n + 1)
+            imem.mem[3072 + n] = 32'hDEADBEEF;
+        sector_in = 32'd1;
         sector_w = 1'b1;
         step();
         sector_w = 1'b0;
@@ -143,11 +147,17 @@ module tb_hd_map;
         if (status_out !== 32'd2) begin
             $display("FAIL dma status %0d apos %0d", status_out, n);
             fails = fails + 1;
-        end else if (imem.mem[3072] !== hd.storage[5120]) begin
-            $display("FAIL imem[3072] %h hd %h", imem.mem[3072], hd.storage[5120]);
-            fails = fails + 1;
-        end else
-            $display("PASS setor 20 na folha 3072");
+        end else begin
+            bad = 0;
+            for (n = 0; n < 256; n = n + 1)
+                if (imem.mem[3072 + n] !== hd.storage[256 + n])
+                    bad = bad + 1;
+            if (bad != 0 || imem.mem[3072] === 32'd0) begin
+                $display("FAIL setor 1: %0d palavras diferentes, imem[3072]=%h", bad, imem.mem[3072]);
+                fails = fails + 1;
+            end else
+                $display("PASS setor 1 inteiro na folha 3072");
+        end
 
         // RAM -> HD usa leitura sincrona na porta B: confere PRIME,
         // pipeline e drenagem, principalmente as extremidades do setor.

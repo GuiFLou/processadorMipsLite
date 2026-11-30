@@ -1,6 +1,8 @@
 `timescale 1ns / 1ps
 
 // O SW em hd_cmd segura o PC durante as 256 palavras e avança uma vez no fim.
+// O setor 1 (area_triangulo) vai para a folha. KEY[0] nunca é apertado: o
+// teste também confere o reset ao ligar.
 
 module tb_hd_stall;
     reg         CLOCK_50;
@@ -30,7 +32,7 @@ module tb_hd_stall;
         .LCD_RW(LCD_RW), .LCD_ON(LCD_ON), .LCD_BLON(LCD_BLON)
     );
 
-    integer held, fails, n;
+    integer held, fails, n, bad;
 
     initial CLOCK_50 = 1'b0;
     always #10 CLOCK_50 = ~CLOCK_50;
@@ -39,9 +41,9 @@ module tb_hd_stall;
         fails = 0;
         SW = 18'd0;
         KEY = 4'b1111;
-        KEY[0] = 1'b0;
-        repeat (40) @(posedge CLOCK_50);
-        KEY[0] = 1'b1;
+        #1;
+        for (n = 0; n < 256; n = n + 1)
+            uut.IMEM.mem[3072 + n] = 32'hDEADBEEF;
 
         held = 0;
         for (n = 0; n < 5000 && uut.pc !== 32'd5; n = n + 1)
@@ -70,11 +72,15 @@ module tb_hd_stall;
         end else
             $display("PASS PC avancou uma vez e executou o ADDI");
 
-        if (uut.IMEM.mem[3072] !== uut.HD.storage[5120]) begin
-            $display("FAIL copia %h", uut.IMEM.mem[3072]);
+        bad = 0;
+        for (n = 0; n < 256; n = n + 1)
+            if (uut.IMEM.mem[3072 + n] !== uut.HD.storage[256 + n])
+                bad = bad + 1;
+        if (bad != 0 || uut.IMEM.mem[3072] === 32'd0) begin
+            $display("FAIL copia: %0d palavras diferentes, folha[0]=%h", bad, uut.IMEM.mem[3072]);
             fails = fails + 1;
         end else
-            $display("PASS setor 20 copiado na folha");
+            $display("PASS setor 1 copiado inteiro na folha");
 
         if (fails == 0)
             $display("PASS tb_hd_stall");
