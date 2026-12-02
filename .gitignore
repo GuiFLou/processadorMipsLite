@@ -1,6 +1,7 @@
 # Quartus generated files
 db/
-output_files/
+output_files/*
+!output_files/*.sof
 incremental_db/
 
 # Saída do Icarus e lixo local

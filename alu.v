@@ -11,6 +11,36 @@ module alu (
 );
     reg signed [63:0] mult_result;
 
+    // DIV em RTL. O / e o % de 32 bits fazem o Quartus 17.1 inferir lpm_divide
+    // e gravar abs_divider sem a entidade alt_u_div_6af (erro 12006).
+    // Trunca em direção a zero; o resto fica com o sinal do dividendo.
+    function [63:0] div_s;
+        input [31:0] n;
+        input [31:0] d;
+        reg [31:0] un, ud, qbits;
+        reg [32:0] acc;
+        reg neg_q, neg_r;
+        integer i;
+        begin
+            neg_q = n[31] ^ d[31];
+            neg_r = n[31];
+            un = n[31] ? (~n + 32'd1) : n;
+            ud = d[31] ? (~d + 32'd1) : d;
+            qbits = un;
+            acc = 33'd0;
+            for (i = 0; i < 32; i = i + 1) begin
+                acc = {acc[31:0], qbits[31]};
+                qbits = {qbits[30:0], 1'b0};
+                if (acc >= {1'b0, ud}) begin
+                    acc = acc - {1'b0, ud};
+                    qbits[0] = 1'b1;
+                end
+            end
+            div_s[31:0]  = neg_q ? (~qbits + 32'd1) : qbits;
+            div_s[63:32] = neg_r ? (~acc[31:0] + 32'd1) : acc[31:0];
+        end
+    endfunction
+
     always @* begin
         mult_result = 64'sd0;
         hi_out = 32'd0;
@@ -36,8 +66,7 @@ module alu (
                     hi_out = a;
                     lo_out = 32'hFFFF_FFFF;
                 end else begin
-                    hi_out = $signed(a) % $signed(b);
-                    lo_out = $signed(a) / $signed(b);
+                    {hi_out, lo_out} = div_s(a, b);
                 end
                 y = lo_out;
             end

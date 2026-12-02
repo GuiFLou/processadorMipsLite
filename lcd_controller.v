@@ -112,6 +112,35 @@ module lcd_controller #(
         end
     endtask
 
+    /* Quatro dígitos decimais de um ID 0..1023. Sem / nem %: o Quartus 17.1
+     * infere lpm_divide e não gera o add_sub folha (erro 12006). */
+    task split_id;
+        input [9:0] n;
+        reg [9:0] v;
+        integer k;
+        begin
+            v  = n;
+            d3 = 0;
+            d2 = 0;
+            d1 = 0;
+            if (v >= 10'd1000) begin
+                d3 = 1;
+                v  = v - 10'd1000;
+            end
+            for (k = 0; k < 9; k = k + 1)
+                if (v >= 10'd100) begin
+                    d2 = d2 + 1;
+                    v  = v - 10'd100;
+                end
+            for (k = 0; k < 9; k = k + 1)
+                if (v >= 10'd10) begin
+                    d1 = d1 + 1;
+                    v  = v - 10'd10;
+                end
+            d0 = v;
+        end
+    endtask
+
     always @* begin
         for (i = 0; i < 16; i = i + 1) begin
             line1[i] = 8'h20;
@@ -146,11 +175,7 @@ module lcd_controller #(
             8'd3: begin
                 line1[0] = "R"; line1[1] = "U"; line1[2] = "N";
                 line2[0] = "I"; line2[1] = "D"; line2[2] = " ";
-                val = id_q;
-                d3 = val / 1000; val = val % 1000;
-                d2 = val / 100;  val = val % 100;
-                d1 = val / 10;
-                d0 = val % 10;
+                split_id(id_q);
                 line2[3] = 8'h30 + d3[3:0];
                 line2[4] = 8'h30 + d2[3:0];
                 line2[5] = 8'h30 + d1[3:0];
@@ -171,11 +196,7 @@ module lcd_controller #(
             8'd6: begin
                 line1[0] = "P"; line1[1] = "R"; line1[2] = "O"; line1[3] = "G";
                 line2[0] = ">";
-                val = id_q;
-                d3 = val / 1000; val = val % 1000;
-                d2 = val / 100;  val = val % 100;
-                d1 = val / 10;
-                d0 = val % 10;
+                split_id(id_q);
                 line2[1] = 8'h30 + d3[3:0];
                 line2[2] = 8'h30 + d2[3:0];
                 line2[3] = 8'h30 + d1[3:0];
