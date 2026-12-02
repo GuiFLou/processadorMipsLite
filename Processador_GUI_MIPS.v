@@ -458,12 +458,23 @@ module Processador_GUI_MIPS #(
     reg  [4:0] disp_sel;
     reg        disp_ack;
     reg        disp_seen;   // um LW de 4091 já leu o ack em 1
-    /* 1 MENU=3, 6 PROG=10, 7 QUANTOS=10. As outras telas têm um item. */
+    /* 1 MENU=3, 6 PROG=10, 7 QUANTOS=10.
+     * 9 ação de programa=3, 10 ação de pasta=3, 11 SIM/NAO=2,
+     * 12 palavra de programa=10, 13 palavra de pasta=8.
+     * 20–28 pastas: quantidade = modo−19. 40–50 programas: modo−39.
+     * As outras telas têm um item. O modo 3 não entra aqui. */
     wire [4:0] disp_nitems =
-        (disp_mode == 8'd1) ? 5'd3  :
-        (disp_mode == 8'd6) ? 5'd10 :
-        (disp_mode == 8'd7) ? 5'd10 :
-                              5'd1;
+        (disp_mode == 8'd1)  ? 5'd3  :
+        (disp_mode == 8'd6)  ? 5'd10 :
+        (disp_mode == 8'd7)  ? 5'd10 :
+        (disp_mode == 8'd9)  ? 5'd3  :
+        (disp_mode == 8'd10) ? 5'd3  :
+        (disp_mode == 8'd11) ? 5'd2  :
+        (disp_mode == 8'd12) ? 5'd10 :
+        (disp_mode == 8'd13) ? 5'd8  :
+        (disp_mode >= 8'd20 && disp_mode <= 8'd28) ? (disp_mode - 8'd19) :
+        (disp_mode >= 8'd40 && disp_mode <= 8'd50) ? (disp_mode - 8'd39) :
+                                                     5'd1;
     /* [27] ack, [26:22] sel, [21:18] pid, [17:8] id, [7:0] mode. */
     wire [31:0] disp_ctx_rd = {4'b0, disp_ack, disp_sel, disp_pid, disp_id, disp_mode};
 

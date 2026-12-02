@@ -77,18 +77,36 @@ module tb_menu;
         end
     endtask
 
-    task wait_id;
-        input integer wanted;
+    task wait_row;
+        input integer mode;
+        input integer sel;
+        input integer idv;
+        input integer kind;
         begin
-            for (n = 0; n < 100000 && uut.disp_id !== wanted; n = n + 1) begin
+            for (n = 0; n < 200000 && !(uut.disp_mode === mode[7:0] &&
+                 uut.disp_sel === sel[4:0] && uut.disp_id === idv[9:0] &&
+                 uut.disp_pid === kind[3:0]); n = n + 1) begin
                 @(posedge uut.clk_cpu);
                 if (LEDR[17])
                     saw_stall = 1'b1;
             end
-            if (uut.disp_id !== wanted) begin
-                $display("FAIL id %0d, ficou %0d", wanted, uut.disp_id);
+            if (uut.disp_mode !== mode[7:0] || uut.disp_sel !== sel[4:0] ||
+                uut.disp_id !== idv[9:0] || uut.disp_pid !== kind[3:0]) begin
+                $display("FAIL linha modo %0d sel %0d num %0d tipo %0d, ficou %0d %0d %0d %0d",
+                         mode, sel, idv, kind,
+                         uut.disp_mode, uut.disp_sel, uut.disp_id, uut.disp_pid);
                 fails = fails + 1;
             end
+        end
+    endtask
+
+    task reboot;
+        begin
+            KEY[0] = 1'b0;
+            repeat (BTN_STABLE + 40) @(posedge CLOCK_50);
+            KEY[0] = 1'b1;
+            repeat (BTN_STABLE + 40) @(posedge CLOCK_50);
+            saw_stall = 1'b0;
         end
     endtask
 
@@ -193,29 +211,32 @@ module tb_menu;
             fails = fails + 1;
         end
         pulse_key(1);
-        wait_mode(8'd8);
-        $display("PASS arquivos");
-        pulse_key(1);
-        wait_mode(8'd1);
-
+        wait_row(21, 0, 0, 1);
+        $display("PASS arquivos na raiz");
         if (saw_stall) begin
             $display("FAIL menu entrou em IN/OUT");
             fails = fails + 1;
         end else
             $display("PASS menu sem IN/OUT");
+        reboot();
+        wait_mode(8'd2);
+        pulse_key(1);
+        wait_mode(8'd1);
 
         pulse_key(1);
-        wait_mode(8'd6);
-        wait_id(10'd1);
-        $display("PASS lista no primeiro programa");
+        wait_row(20, 0, 0, 1);
+        pulse_key(1);
+        wait_row(50, 0, 0, 0);
+        $display("PASS lista abre em VOLTA");
         pulse_key(3);
-        wait_id(10'd2);
-        /* Enter no mesmo ciclo do SW que redesenha a lista. */
+        wait_row(50, 1, 0, 3);
+        pulse_key(3);
+        wait_row(50, 2, 1, 3);
+        /* Enter no mesmo ciclo do SW que redesenha a linha da area. */
         fork
             pulse_key(2);
             begin
-                wait_disp_sw(8'd6);
-                redraw_pc = uut.pc;
+                wait_disp_sw(8'd50);
                 enter_now();
             end
         join
@@ -283,16 +304,27 @@ module tb_menu;
             $display("PASS quantos N=2");
         pulse_key(1);
 
-        wait_mode(8'd6);
-        wait_id(10'd1);
+        wait_row(20, 0, 0, 1);
+        pulse_key(1);
+        wait_row(50, 0, 0, 0);
+        pulse_key(1);
+        wait_row(20, 0, 0, 1);
+        $display("PASS VOLTA nao conta");
+        pulse_key(1);
+        wait_row(50, 0, 0, 0);
         pulse_key(3);
         pulse_key(3);
-        wait_id(10'd3);
+        pulse_key(3);
+        wait_row(50, 3, 2, 3);
         $display("PASS lista no fatorial");
         pulse_key(1);
-        wait_mode(8'd6);
-        wait_rearm();
-        wait_id(10'd3);
+        wait_row(20, 0, 0, 1);
+        pulse_key(1);
+        wait_row(50, 0, 0, 0);
+        pulse_key(3);
+        pulse_key(3);
+        pulse_key(3);
+        wait_row(50, 3, 2, 3);
         pulse_key(1);
 
         wait_mode(8'd3);
@@ -376,13 +408,18 @@ module tb_menu;
             $display("PASS janelas dos dois PIDs diferentes");
 
         pulse_key(1);
-        wait_mode(8'd6);
-        /* Enter depois do último LW do ack e antes do SW que redesenha.
-         * redraw_pc - 10 cai no trecho sem desvio que monta a palavra do lcdshow. */
+        wait_row(20, 0, 0, 1);
+        pulse_key(1);
+        wait_row(50, 0, 0, 0);
+        pulse_key(3);
+        wait_row(50, 1, 0, 3);
+        /* A seta ja e a da busca e o numero ainda e o da area.
+         * O Enter chega antes do SW que redesenha. */
         fork
             pulse_key(3);
             begin
-                for (n = 0; n < 100000 && uut.pc !== redraw_pc - 10; n = n + 1) begin
+                for (n = 0; n < 100000 && !(uut.disp_sel === 5'd2 &&
+                     uut.disp_id === 10'd0 && uut.disp_mode === 8'd50); n = n + 1) begin
                     @(posedge uut.clk_cpu);
                     #1;
                 end
