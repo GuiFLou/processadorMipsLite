@@ -48,7 +48,7 @@ Os demais números do banco (1, 3–7, 18–27, 32–60, 63) existem no hardware
 |--|--|
 | Tamanho | 4096 × 32 bits (`ADDR_W = 12`) |
 | Endereços | 0–4095 (word address = `pc[11:0]`) |
-| Porta A | fetch pelo PC, leitura assíncrona (`assign rdata_a = mem[addr_a]`) |
+| Porta A | fetch pelo PC, leitura síncrona na borda (`rdata_a <= mem[addr_a]`), `(* ramstyle = "M9K" *)` |
 | Porta B | escrita síncrona do DMA do HD (`hd_cmd` 2) |
 | Init | zeros e depois `$readmemb` de `so.txt` |
 
@@ -63,7 +63,7 @@ Cada posição contém uma instrução completa de 32 bits. O PC avança de 1 em
 | Tamanho | 4096 × 32 bits (`ADDR_W = 12`) |
 | Endereços | 0–4095; a porta A da CPU só usa 0–4087 |
 | Acesso | `LW` / `SW` com endereço efetivo `RS + signext(Imm)` |
-| Portas | A = CPU; B = DMA do HD. Leitura assíncrona nas duas; as duas escritas ficam no mesmo `always`, e na colisão a porta B vence |
+| Portas | A = CPU; B = DMA do HD. Leitura síncrona (`rdata_a <= mem[addr_a]`), `(* ramstyle = "M9K" *)`; escritas em `always` separados |
 | Init | zeros; o reset não limpa a RAM |
 
 Layout dos programas C‑ gerados pelo compilador:
@@ -76,7 +76,7 @@ os-user       $gp = 1536, $sp = 2303        mesma organização dentro da janela
 
 Os locais e os parâmetros ficam no frame da função, em offsets de `$fp`; só as globais usam `$gp`. O reset do hardware põe `$sp` em **1023**, topo dos dados do kernel, e o prólogo do alvo padrão o troca por 1015. O MMIO fica em 4088–4095, então `LW`/`SW` da CPU não passam de 4087.
 
-**Risco de síntese.** Com leitura assíncrona e as duas portas de escrita da RAM no mesmo `always`, o Quartus não infere M9K para a IMEM nem para a RAM. São cerca de 262 mil bits em flip-flops, contra 114.480 elementos lógicos do EP4CE115. O `hd_sim` já usa `(* ramstyle = "M9K" *)` com leitura síncrona. O último fit em `output_files/` (junho de 2026) é anterior ao mapa de 4096 palavras.
+**Risco de síntese.** O fonte pede M9K com leitura síncrona: `inst_mem_rw` e `data_ram` têm `(* ramstyle = "M9K" *)` e `rdata_a <= mem[addr_a]` na borda; `hd_sim` também pede `(* ramstyle = "M9K" *)`. Sem o relatório de síntese (`.rpt`) não se confirma a inferência de M9K. `output_files/` contém só `Processador_GUI_MIPS.sof`, de 2 de dezembro de 2026, e a execução na placa não foi feita.
 
 ### 2.4 Outros registradores do datapath (fora do banco)
 
@@ -145,7 +145,7 @@ Ordem de cada contexto: PC, `$v0`, `$t0`–`$t9`, `$gp`, `$sp`, `$fp`, `$ra`, `$
 
 Armazenamento persistente fora da RAM/ROM, já instanciado no top-level. Acesso via MMIO, não via `LW`/`SW` direto no array. Durante as 256 palavras o PC e as escritas da CPU ficam parados; o PC avança uma vez junto com a última palavra. Na síntese, `CPU_DIV` é 5000, cerca de 5 kHz, `BTN_STABLE` é 1000000 e o LCD usa os tempos reais. O `tb_menu` encurta isso só na simulação. O Quartus lê `so.txt` e `hd_image.txt` do diretório do processador (`MISC_FILE` no `.qsf`).
 
-A imagem em `hd_image.txt` segue o layout abaixo. Os dez programas ocupam trios a partir do LBA `1 + 3×posição` e não vêm de `compilador/exemplos/`. As janelas dos PIDs 0–9 começam em `31 + 3×PID` e estão zeradas. A IMEM de reset é `so.txt`, com 4096 palavras: o kernel compilado nas palavras 0–1768 (rotina de trap em 3–44), NOP em 1769–3070, `J 3071` na palavra 3071 e zero em 3072–4095. O HD só aceita base de IMEM entre 3072 e 3584.
+A imagem em `hd_image.txt` segue o layout abaixo. Os dez programas ocupam trios a partir do LBA `1 + 3×posição` e não vêm de `compilador/exemplos/`. As janelas dos PIDs 0–9 começam em `31 + 3×PID` e estão zeradas. A IMEM de reset é `so.txt`, com 4096 palavras: o kernel compilado nas palavras 0–3016 (rotina de trap em 3–44), NOP em 3017–3070, `J 3071` na palavra 3071 e zero em 3072–4095. O HD só aceita base de IMEM entre 3072 e 3584.
 
 | | |
 |--|--|
@@ -195,7 +195,7 @@ IMEM          4096 × 32       0–3071 kernel | 3072–3839 folha | 3840–4095
 RAM           4096 × 32       0–1023 kernel | 1024–1279 mailbox | 1280–1535 buffer
                               1536–2303 janela do programa | 4088–4095 MMIO
 HD sim         16384 × 32     setores 0–63; programas nos setores 1–30
-IMEM de reset   so.txt         4096 palavras; kernel em 0–1768; NOP até 3070; J 3071; resto zero
+IMEM de reset   so.txt         4096 palavras; kernel em 0–3016; NOP 3017–3070; J 3071; resto zero
 Verilog       4096 × 32       MMIO em 4088–4095; display_ctx em 4091; CPU_DIV 5000
 PC / hi / lo / out            fora do banco
 ```

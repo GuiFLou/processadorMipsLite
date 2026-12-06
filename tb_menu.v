@@ -203,16 +203,18 @@ module tb_menu;
         end else
             $display("PASS menu");
 
-        pulse_key(3);
-        pulse_key(3);
+        pulse_key(2);
+        pulse_key(2);
         @(posedge uut.clk_cpu);
         if (uut.disp_mode !== 8'd1 || uut.disp_sel !== 5'd2) begin
             $display("FAIL andar ate ARQ: mode=%0d sel=%0d", uut.disp_mode, uut.disp_sel);
             fails = fails + 1;
         end
         pulse_key(1);
-        wait_row(21, 0, 0, 1);
-        $display("PASS arquivos na raiz");
+        wait_row(22, 0, 0, 0);
+        pulse_key(2);
+        wait_row(22, 1, 0, 1);
+        $display("PASS arquivos: VOLTA e depois RAIZ");
         if (saw_stall) begin
             $display("FAIL menu entrou em IN/OUT");
             fails = fails + 1;
@@ -228,13 +230,13 @@ module tb_menu;
         pulse_key(1);
         wait_row(50, 0, 0, 0);
         $display("PASS lista abre em VOLTA");
-        pulse_key(3);
+        pulse_key(2);
         wait_row(50, 1, 0, 3);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(50, 2, 1, 3);
         /* Enter no mesmo ciclo do SW que redesenha a linha da area. */
         fork
-            pulse_key(2);
+            pulse_key(3);
             begin
                 wait_disp_sw(8'd50);
                 enter_now();
@@ -243,7 +245,7 @@ module tb_menu;
         wait_mode(8'd3);
         if (uut.disp_mode === 8'd3)
             $display("PASS Enter no SW do redesenho vale");
-        if (uut.disp_id !== 10'd1 || uut.disp_pid !== 4'd0) begin
+        if (uut.disp_id !== 10'd0 || uut.disp_pid !== 4'd0) begin
             $display("FAIL run: id=%0d pid=%0d", uut.disp_id, uut.disp_pid);
             fails = fails + 1;
         end else
@@ -255,7 +257,8 @@ module tb_menu;
             $display("PASS folha da area");
 
         wait_io(0);
-        if (uut.disp_mode !== 8'd3 || uut.user_mode || uut.cause_reg !== 32'd3 ||
+        if (uut.disp_mode !== 8'd14 || uut.u_lcd.line1[15] !== "I" ||
+            uut.user_mode || uut.cause_reg !== 32'd3 ||
             uut.DRAM.mem[1036] !== 32'd1536 || uut.DRAM.mem[1037] !== 32'd2298) begin
             $display("FAIL IN da base: modo %0d causa %0d gp %0d sp %0d",
                      uut.disp_mode, uut.cause_reg,
@@ -275,7 +278,8 @@ module tb_menu;
         SW = 18'd6;
         pulse_key(1);
         wait_io(1);
-        if (uut.out_reg !== 32'd12 ||
+        if (uut.disp_mode !== 8'd15 || uut.u_lcd.line1[15] !== "O" ||
+            uut.out_reg !== 32'd12 ||
             uut.HEX0 !== 7'b0100100 ||
             uut.HEX1 !== 7'b1111001 ||
             uut.HEX2 !== 7'b1000000) begin
@@ -285,17 +289,26 @@ module tb_menu;
             $display("PASS area 4x6/2 = 12");
         pulse_key(1);
         wait_mode(8'd1);
+        if (uut.out_reg !== 32'd12 ||
+            uut.HEX0 !== 7'b1111111 || uut.HEX1 !== 7'b1111111 ||
+            uut.HEX2 !== 7'b1111111 || uut.HEX3 !== 7'b1111111 ||
+            uut.HEX4 !== 7'b1111111 || uut.HEX5 !== 7'b1111111 ||
+            uut.HEX6 !== 7'b1111111) begin
+            $display("FAIL o menu nao apagou o visor");
+            fails = fails + 1;
+        end else
+            $display("PASS o menu apagou o visor");
         if (uut.RF.rf[28] !== 32'd0) begin
             $display("FAIL gp do kernel %0d", uut.RF.rf[28]);
             fails = fails + 1;
         end else
             $display("PASS voltou ao menu com gp 0");
 
-        pulse_key(3);
+        pulse_key(2);
         @(posedge uut.clk_cpu);
         pulse_key(1);
         wait_mode(8'd7);
-        pulse_key(3);
+        pulse_key(2);
         @(posedge uut.clk_cpu);
         if (uut.disp_sel !== 5'd1) begin
             $display("FAIL quantos sel=%0d", uut.disp_sel);
@@ -312,23 +325,23 @@ module tb_menu;
         $display("PASS VOLTA nao conta");
         pulse_key(1);
         wait_row(50, 0, 0, 0);
-        pulse_key(3);
-        pulse_key(3);
-        pulse_key(3);
+        pulse_key(2);
+        pulse_key(2);
+        pulse_key(2);
         wait_row(50, 3, 2, 3);
         $display("PASS lista no fatorial");
         pulse_key(1);
         wait_row(20, 0, 0, 1);
         pulse_key(1);
         wait_row(50, 0, 0, 0);
-        pulse_key(3);
-        pulse_key(3);
-        pulse_key(3);
+        pulse_key(2);
+        pulse_key(2);
+        pulse_key(2);
         wait_row(50, 3, 2, 3);
         pulse_key(1);
 
         wait_mode(8'd3);
-        if (uut.disp_id !== 10'd3 || uut.disp_pid !== 4'd0) begin
+        if (uut.disp_id !== 10'd2 || uut.disp_pid !== 4'd0) begin
             $display("FAIL rodada: id=%0d pid=%0d", uut.disp_id, uut.disp_pid);
             fails = fails + 1;
         end else
@@ -344,9 +357,11 @@ module tb_menu;
             @(posedge uut.clk_cpu);
             #1;
             guard = guard + 1;
-            if (uut.disp_mode === 8'd3 && uut.disp_pid === 4'd0)
+            if ((uut.disp_mode === 8'd3 || uut.disp_mode === 8'd14 ||
+                 uut.disp_mode === 8'd15) && uut.disp_pid === 4'd0)
                 saw0 = 1;
-            if (uut.disp_mode === 8'd3 && uut.disp_pid === 4'd1)
+            if ((uut.disp_mode === 8'd3 || uut.disp_mode === 8'd14 ||
+                 uut.disp_mode === 8'd15) && uut.disp_pid === 4'd1)
                 saw1 = 1;
             if (uut.cause_reg === 32'd5)
                 saw_timer = 1;
@@ -411,12 +426,12 @@ module tb_menu;
         wait_row(20, 0, 0, 1);
         pulse_key(1);
         wait_row(50, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(50, 1, 0, 3);
         /* A seta ja e a da busca e o numero ainda e o da area.
          * O Enter chega antes do SW que redesenha. */
         fork
-            pulse_key(3);
+            pulse_key(2);
             begin
                 for (n = 0; n < 100000 && !(uut.disp_sel === 5'd2 &&
                      uut.disp_id === 10'd0 && uut.disp_mode === 8'd50); n = n + 1) begin
@@ -427,7 +442,7 @@ module tb_menu;
             end
         join
         wait_mode(8'd3);
-        if (uut.disp_mode !== 8'd3 || uut.disp_id !== 10'd2) begin
+        if (uut.disp_mode !== 8'd3 || uut.disp_id !== 10'd1) begin
             $display("FAIL Enter antes do redesenho: modo %0d id %0d",
                      uut.disp_mode, uut.disp_id);
             fails = fails + 1;

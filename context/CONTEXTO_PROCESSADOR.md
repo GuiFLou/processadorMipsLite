@@ -139,7 +139,7 @@ Opcodes 28–63 não têm decode e se comportam como NOP.
 
 ### 3.2 Instruções usadas pelos dez programas do HD
 
-Contagem feita nos binários `os-user` dos setores 20–29 de `hd_image.txt`.
+Contagem feita nos binários `os-user` dos trios a partir do LBA `1 + 3×posição` de `hd_image.txt`.
 
 | Instrução | Usada por |
 |-----------|-----------|
@@ -204,8 +204,8 @@ O banco (`regfile64.v`) tem leitura combinacional e escrita síncrona na borda d
 
 - 4096 palavras × 32 bits
 - Endereçada pelo PC (word address, 0 a 4095)
-- Carregada com o conteúdo de `so.txt` (uma linha = uma instrução); o restante fica em zero
-- Fetch combinacional pelo PC (`assign rdata_a = mem[addr_a]`); a porta B aceita escrita síncrona do HD (comando 2)
+- Carregada com `so.txt` (4096 linhas): kernel nas palavras 0–3016, NOP em 3017–3070, `J 3071` na palavra 3071 e zero em 3072–4095
+- Leitura síncrona na borda (`rdata_a <= mem[addr_a]`), com `(* ramstyle = "M9K" *)`; a porta B aceita escrita síncrona do HD (comando 2)
 - O reset (KEY[0]) não recarrega a IMEM
 
 ### 5.2 Memória de dados (RAM)
@@ -213,11 +213,11 @@ O banco (`regfile64.v`) tem leitura combinacional e escrita síncrona na borda d
 - 4096 palavras × 32 bits
 - Endereçada por `RS + signext(Imm)` nas instruções LW/SW
 - A porta A da CPU usa 0–4087. Os endereços 4088–4095 são MMIO; acima de 4095 a escrita é descartada e a leitura devolve 0
-- Leitura assíncrona nas duas portas; as duas escritas ficam no mesmo `always`
+- `(* ramstyle = "M9K" *)`, leitura síncrona (`rdata_a <= mem[addr_a]`) e escritas em `always` separados
 - O reset não limpa a RAM
 - As globais ficam em `$gp + memloc`; a pilha começa no valor do prólogo e cresce para baixo
 
-**Risco de síntese.** Nesse estilo (leitura assíncrona, duas escritas no mesmo `always`), o Quartus não infere M9K para a IMEM nem para a RAM: são cerca de 262 mil bits em flip-flops, contra 114.480 elementos lógicos do EP4CE115. O `hd_sim` usa `(* ramstyle = "M9K" *)` com leitura síncrona. O último fit em `output_files/` é de junho de 2026, anterior ao mapa de 4096 palavras, e a Fase 1 ainda não foi validada na placa.
+**Risco de síntese.** O fonte pede M9K com leitura síncrona (`inst_mem_rw` e `data_ram`: `(* ramstyle = "M9K" *)` e `rdata_a <= mem[addr_a]` na borda; `hd_sim` também pede `(* ramstyle = "M9K" *)`). Sem o relatório de síntese (`.rpt`) não se confirma a inferência de M9K. `output_files/` contém só `Processador_GUI_MIPS.sof`, de 2 de dezembro de 2026, e a execução na placa não foi feita.
 
 ### 5.3 Layout da memória de dados (exemplo: sort.cms)
 
@@ -256,7 +256,7 @@ Layout inicial dos programas:
 
 Na imagem, cada binário ocupa o começo do seu trio. Esses binários são os do alvo `os-user` e não saem de
 `compilador/exemplos/`. A IMEM de reset é `processador/so.txt`: 4096 palavras, kernel
-compilado em 0–1768, NOP em 1769–3070, `J 3071` na palavra 3071 e zero em
+compilado em 0–3016, NOP em 3017–3070, `J 3071` na palavra 3071 e zero em
 3072–4095. Não há supervisor: a trap fica nas palavras 3–44 do kernel. O Quartus lê `so.txt` e
 `hd_image.txt` do diretório do processador (`MISC_FILE` no `.qsf`).
 
@@ -275,9 +275,10 @@ O software configura `sector` e `addr` e, por último, escreve o comando em
 durante a operação, e novas escritas MMIO são ignoradas enquanto `status`
 estiver em `busy`.
 
-A memória de instruções (`inst_mem_rw`) mantém o fetch combinacional da ROM
-original e aceita escrita pela porta B do HD. O comando `2` copia um setor
-do HD para a IMEM a partir de `addr`.
+A memória de instruções (`inst_mem_rw`) lê na borda
+(`rdata_a <= mem[addr_a]`, `(* ramstyle = "M9K" *)`) e aceita escrita pela
+porta B do HD. O comando `2` copia um setor do HD para a IMEM a partir de
+`addr`.
 
 O endereço-base da RAM (comandos 1 e 3) deve estar entre 0 e 3832, para a
 última palavra não passar de 4087. O endereço-base da IMEM (comando 2) deve
@@ -706,22 +707,22 @@ A primeira palavra de cada programa é um NOP de metadados:
 o opcode é `010111` e os 26 bits restantes contêm o tamanho total, incluindo
 o próprio cabeçalho e o HLT final.
 
-| Programa | Setor | Palavras | ID |
-|----------|-------|----------|----|
-| `area_triangulo` | 20 | 28 | 1 |
-| `busca_linear` | 21 | 63 | 2 |
-| `fatorial` | 22 | 34 | 3 |
-| `fibonacci` | 23 | 41 | 4 |
-| `gcd` | 24 | 74 | 5 |
-| `media` | 25 | 46 | 6 |
-| `numero_primo` | 26 | 57 | 7 |
-| `potencia` | 27 | 38 | 8 |
-| `soma_digitos` | 28 | 44 | 9 |
-| `sort` | 29 | 162 | 10 |
+| Programa | LBA inicial | Palavras | ID |
+|----------|-------------|----------|----|
+| `area_triangulo` | 1 | 28 | 1 |
+| `busca_linear` | 4 | 63 | 2 |
+| `fatorial` | 7 | 34 | 3 |
+| `fibonacci` | 10 | 41 | 4 |
+| `gcd` | 13 | 74 | 5 |
+| `media` | 16 | 46 | 6 |
+| `numero_primo` | 19 | 57 | 7 |
+| `potencia` | 22 | 38 | 8 |
+| `soma_digitos` | 25 | 44 | 9 |
+| `sort` | 28 | 162 | 10 |
 
 Na montagem de `hd_image.txt`, cada `.txt` desse alvo é copiado para o início
-do setor correspondente. O restante do setor é preenchido com palavras zero.
-O alvo padrão de `exemplos/` continua com `addi $sp,$zero,1015` e saltos a partir de 0. Essa pasta não é a imagem que o SO executa. `reset_tests.sh` sem flag regenera a ROM solta. Com `--target=os-user` grava só os setores 20–29 de `hd_image.txt` e não mexe em `exemplos/`.
+do trio `1 + 3×posição` (1, 4, 7, …, 28).
+O alvo padrão de `exemplos/` continua com `addi $sp,$zero,1015` e saltos a partir de 0. Essa pasta não é a imagem que o SO executa. `reset_tests.sh` sem flag regenera a ROM solta. Com `--target=os-user` grava esses trios de `hd_image.txt` e não mexe em `exemplos/`.
 
 ---
 

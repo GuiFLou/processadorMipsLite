@@ -183,7 +183,7 @@ module tb_exec;
         integer k;
         begin
             for (k = 0; k < which; k = k + 1)
-                pulse_key(3);
+                pulse_key(2);
             @(posedge uut.clk_cpu);
             #1;
             if (uut.disp_mode !== 8'd1 || uut.disp_sel !== which) begin
@@ -224,12 +224,18 @@ module tb_exec;
         end
     endtask
 
+    /* dir 3 avança a lista e aperta KEY[2]. dir 2 volta e aperta KEY[3]. */
     task step_list;
-        input integer dir; // 3 avanca, 2 volta
+        input integer dir;
         integer word;
         integer kind;
+        integer key;
         begin
-            pulse_key(dir);
+            if (dir == 3)
+                key = 2;
+            else
+                key = 3;
+            pulse_key(key);
             if (dir == 3)
                 list_idx = (list_idx == 10) ? 0 : list_idx + 1;
             else
@@ -320,7 +326,7 @@ module tb_exec;
             if (uut.user_mode === 1'b1 && uut.pc === 32'd3072) begin
                 pid = uut.disp_pid;
                 id  = uut.disp_id;
-                sector = 1 + 3 * (id - 1);
+                sector = 1 + 3 * id;
                 mem_ok(0, sector, ok);
                 if (pid == 0 && !snap0) begin
                     snap0 = 1;
@@ -346,7 +352,7 @@ module tb_exec;
                      "IN sem causa 3");
             note_bad(uut.user_mode !== 1'b0,
                      "IN com a CPU ainda em usuario");
-            note_bad(uut.disp_mode !== 8'd3,
+            note_bad(uut.disp_mode !== 8'd14,
                      "IN saiu da tela RUN");
             note_bad(uut.epc < 32'd3072 || uut.epc > 32'd3839,
                      "IN com epc fora da folha");
@@ -380,11 +386,11 @@ module tb_exec;
 
             /* A tela RUN tem um item. Setas enquanto o programa espera nao andam. */
             if (!arrows_done) begin
-                pulse_key(3);
                 pulse_key(2);
+                pulse_key(3);
                 @(posedge uut.clk_cpu);
                 #1;
-                note_bad(uut.disp_mode !== 8'd3 || uut.disp_sel !== 5'd0 ||
+                note_bad(uut.disp_mode !== 8'd14 || uut.disp_sel !== 5'd0 ||
                          uut.disp_pid !== pid_now || !uut.stall_in,
                          "setas durante o IN mudaram a tela");
                 arrows_done = 1;
@@ -429,7 +435,7 @@ module tb_exec;
             pid_now = uut.disp_pid;
             note_bad(uut.cause_reg !== 32'd4, "OUT sem causa 4");
             note_bad(uut.user_mode !== 1'b0, "OUT em modo usuario");
-            note_bad(uut.disp_mode !== 8'd3, "OUT saiu da tela RUN");
+            note_bad(uut.disp_mode !== 8'd15, "OUT saiu da tela RUN");
             if (uut.out_reg !== uut.DRAM.mem[1025]) begin
                 $display("FAIL OUT pid %0d exibiu %0d e o v0 salvo era %0d",
                          pid_now, uut.out_reg, uut.DRAM.mem[1025]);
@@ -468,8 +474,8 @@ module tb_exec;
                 if (!mashed && snap0 && uut.disp_mode === 8'd3 &&
                     !uut.stall_in && !uut.stall_out) begin
                     mashed = 1;
-                    pulse_key(3);
                     pulse_key(2);
+                    pulse_key(3);
                     @(posedge uut.clk_cpu);
                     #1;
                     note_bad(uut.disp_mode === 8'd3 && uut.disp_sel !== 5'd0,
@@ -591,10 +597,10 @@ module tb_exec;
         open_root();
         step_list(2);
         note_bad(uut.disp_sel !== 5'd10 || uut.disp_id !== 10'd9 || uut.disp_pid !== 4'd3,
-                 "KEY2 em VOLTA nao foi para SORT");
+                 "KEY3 em VOLTA nao foi para SORT");
         step_list(3);
         note_bad(uut.disp_sel !== 5'd0 || uut.disp_pid !== 4'd0,
-                 "KEY3 em SORT nao voltou para VOLTA");
+                 "KEY2 em SORT nao voltou para VOLTA");
         for (n = 0; n < 9; n = n + 1)
             step_list(3);
         note_bad(list_idx != 9 || uut.disp_id !== 10'd8, "lista nao parou no programa 9");
@@ -616,16 +622,16 @@ module tb_exec;
         exp0 = 8;
         choose_menu(1);
         wait_mode(8'd7);
-        pulse_key(2);
-        @(posedge uut.clk_cpu);
-        #1;
-        note_bad(uut.disp_mode !== 8'd7 || uut.disp_sel !== 5'd9,
-                 "KEY2 em QUANTOS nao voltou ao 10");
         pulse_key(3);
         @(posedge uut.clk_cpu);
         #1;
+        note_bad(uut.disp_mode !== 8'd7 || uut.disp_sel !== 5'd9,
+                 "KEY3 em QUANTOS nao voltou ao 10");
+        pulse_key(2);
+        @(posedge uut.clk_cpu);
+        #1;
         note_bad(uut.disp_mode !== 8'd7 || uut.disp_sel !== 5'd0,
-                 "KEY3 nao voltou a quantidade 1");
+                 "KEY2 nao voltou a quantidade 1");
         pulse_key(1);
         open_root();
         step_list(3);
@@ -649,7 +655,7 @@ module tb_exec;
         exp1 = 10;
         choose_menu(1);
         wait_mode(8'd7);
-        pulse_key(3);
+        pulse_key(2);
         @(posedge uut.clk_cpu);
         #1;
         note_bad(uut.disp_sel !== 5'd1, "quantidade nao ficou em 2");
@@ -662,7 +668,7 @@ module tb_exec;
             step_list(3);
         pulse_key(1);
         service_round();
-        note_bad(id0 !== 1 || id1 !== 9, "os dois programas nao ficaram nos PIDs");
+        note_bad(id0 !== 0 || id1 !== 8, "os dois programas nao ficaram nos PIDs");
         show_round("fase 2: dois programas, IN nao troca o PID");
 
         /* Dois fatoriais. O quantum corta. As janelas no disco divergem. */
@@ -680,7 +686,7 @@ module tb_exec;
         exp1 = 6;
         choose_menu(1);
         wait_mode(8'd7);
-        pulse_key(3);
+        pulse_key(2);
         @(posedge uut.clk_cpu);
         #1;
         pulse_key(1);
@@ -697,7 +703,7 @@ module tb_exec;
         step_list(3);
         pulse_key(1);
         service_round();
-        note_bad(id0 !== 3 || id1 !== 3, "as duas instancias nao compartilharam o programa");
+        note_bad(id0 !== 2 || id1 !== 2, "as duas instancias nao compartilharam o programa");
         show_round("fase 2: preempcao, janelas distintas, ultimo segue sozinho");
 
         /* A opcao 1 ainda funciona depois da multitarefa. */

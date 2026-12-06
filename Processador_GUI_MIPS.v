@@ -116,6 +116,7 @@ module Processador_GUI_MIPS #(
     // Mesmo caminho de KEY[1]: debounce @50 MHz, sync e borda em clk_cpu.
     // Durante stall_io as setas são ignoradas. O ciclo do Enter também:
     // nele o stall cai, e uma seta no mesmo pulso moveria o sel.
+    // Na placa KEY[3] fica à direita de KEY[2]. KEY[2] avança e KEY[3] recua.
     wire left_raw  = ~KEY[2];
     wire right_raw = ~KEY[3];
     wire left_db, right_db;
@@ -461,7 +462,7 @@ module Processador_GUI_MIPS #(
     /* 1 MENU=3, 6 PROG=10, 7 QUANTOS=10.
      * 9 ação de programa=3, 10 ação de pasta=3, 11 SIM/NAO=2,
      * 12 palavra de programa=10, 13 palavra de pasta=8.
-     * 20–28 pastas: quantidade = modo−19. 40–50 programas: modo−39.
+     * 20–29 pastas: quantidade = modo−19. 40–50 programas: modo−39.
      * As outras telas têm um item. O modo 3 não entra aqui. */
     wire [4:0] disp_nitems =
         (disp_mode == 8'd1)  ? 5'd3  :
@@ -472,7 +473,7 @@ module Processador_GUI_MIPS #(
         (disp_mode == 8'd11) ? 5'd2  :
         (disp_mode == 8'd12) ? 5'd10 :
         (disp_mode == 8'd13) ? 5'd8  :
-        (disp_mode >= 8'd20 && disp_mode <= 8'd28) ? (disp_mode - 8'd19) :
+        (disp_mode >= 8'd20 && disp_mode <= 8'd29) ? (disp_mode - 8'd19) :
         (disp_mode >= 8'd40 && disp_mode <= 8'd50) ? (disp_mode - 8'd39) :
                                                      5'd1;
     /* [27] ack, [26:22] sel, [21:18] pid, [17:8] id, [7:0] mode. */
@@ -504,11 +505,11 @@ module Processador_GUI_MIPS #(
                 disp_ack <= 1'b1;
         end else if (!stall_io && (disp_nitems > 5'd1)) begin
             if (left_pulse) begin
-                disp_sel <= (disp_sel == 5'd0) ? (disp_nitems - 5'd1)
-                                               : (disp_sel - 5'd1);
-            end else if (right_pulse) begin
                 disp_sel <= (disp_sel + 5'd1 >= disp_nitems) ? 5'd0
                                                             : (disp_sel + 5'd1);
+            end else if (right_pulse) begin
+                disp_sel <= (disp_sel == 5'd0) ? (disp_nitems - 5'd1)
+                                               : (disp_sel - 5'd1);
             end
         end
     end
@@ -587,9 +588,20 @@ module Processador_GUI_MIPS #(
     // mesmo ciclo em que a instrução é decodificada. Mantém o último valor
     // entre OUTs sucessivos para que o display não pisque.
     reg [31:0] out_reg;
+    /* 1 apaga HEX0–HEX6. out_reg guarda o último OUT. O próximo OUT acende. */
+    reg        hex_blank;
     always @(posedge clk_cpu) begin
         if (rst)         out_reg <= 32'd0;
         else if (is_out && priv && !hd_freeze && !load_pending) out_reg <= rf_a;
+    end
+    always @(posedge clk_cpu) begin
+        if (rst)
+            hex_blank <= 1'b0;
+        else if (is_out && priv && !hd_freeze && !load_pending)
+            hex_blank <= 1'b0;
+        else if (memWrite && is_disp_ctx && !hd_freeze && !load_pending &&
+                 rf_b[7:0] == 8'd1 && disp_mode != 8'd1)
+            hex_blank <= 1'b1;
     end
 
     /* ========================= I/O VISUAL =============================== */
@@ -604,16 +616,25 @@ module Processador_GUI_MIPS #(
 
     // HEX0..HEX6 mostram o último OUT em decimal (BCD):
     // HEX0 = unidade, HEX1 = dezena, ... HEX6 = milhão.
+    // Entrar no modo 1 apaga os segmentos até o próximo OUT.
     wire [27:0] out_bcd;
+    wire [6:0]  seg0, seg1, seg2, seg3, seg4, seg5, seg6;
     bin32_to_bcd7 u_out_bcd (
         .bin(out_reg),
         .bcd(out_bcd)
     );
-    hex7seg h0 (.hex(out_bcd[ 3: 0]), .seg(HEX0));
-    hex7seg h1 (.hex(out_bcd[ 7: 4]), .seg(HEX1));
-    hex7seg h2 (.hex(out_bcd[11: 8]), .seg(HEX2));
-    hex7seg h3 (.hex(out_bcd[15:12]), .seg(HEX3));
-    hex7seg h4 (.hex(out_bcd[19:16]), .seg(HEX4));
-    hex7seg h5 (.hex(out_bcd[23:20]), .seg(HEX5));
-    hex7seg h6 (.hex(out_bcd[27:24]), .seg(HEX6));
+    hex7seg h0 (.hex(out_bcd[ 3: 0]), .seg(seg0));
+    hex7seg h1 (.hex(out_bcd[ 7: 4]), .seg(seg1));
+    hex7seg h2 (.hex(out_bcd[11: 8]), .seg(seg2));
+    hex7seg h3 (.hex(out_bcd[15:12]), .seg(seg3));
+    hex7seg h4 (.hex(out_bcd[19:16]), .seg(seg4));
+    hex7seg h5 (.hex(out_bcd[23:20]), .seg(seg5));
+    hex7seg h6 (.hex(out_bcd[27:24]), .seg(seg6));
+    assign HEX0 = hex_blank ? 7'b1111111 : seg0;
+    assign HEX1 = hex_blank ? 7'b1111111 : seg1;
+    assign HEX2 = hex_blank ? 7'b1111111 : seg2;
+    assign HEX3 = hex_blank ? 7'b1111111 : seg3;
+    assign HEX4 = hex_blank ? 7'b1111111 : seg4;
+    assign HEX5 = hex_blank ? 7'b1111111 : seg5;
+    assign HEX6 = hex_blank ? 7'b1111111 : seg6;
 endmodule

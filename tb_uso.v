@@ -48,7 +48,7 @@ module tb_uso;
     integer snap0, snap1, code0, code1, win0, win1;
     integer saw0, saw1, saw_timer, saw_alone, timer_bad;
     integer entry_timer, mashed, arrows_done, line_done;
-    integer want_id0, want_id1;
+    integer want_id0, want_id1, place0;
     integer exp0, exp1, check_switch;
     integer prev_user, arm0, arm1, epc0, epc1;
     integer saw_foreign0, saw_foreign1, resumes, inv_ok;
@@ -309,7 +309,7 @@ module tb_uso;
         integer kk;
         begin
             for (kk = 0; kk < which; kk = kk + 1)
-                pulse_key(3);
+                pulse_key(2);
             @(posedge uut.clk_cpu);
             #1;
             if (uut.disp_mode !== 8'd1 || uut.disp_sel !== which) begin
@@ -323,8 +323,8 @@ module tb_uso;
     task boot_to_menu;
         begin
             wait_mode(2);
-            see(1, "BEM-VINDO       ");
-            see(2, "SO              ");
+            see(1, "Bem vindo ao    ");
+            see(2, "Guindows        ");
             pulse_key(1);
             wait_mode(1);
             see(1, "MENU            ");
@@ -407,28 +407,48 @@ module tb_uso;
     task expect_run_text;
         input integer idv;
         input integer pidv;
-        integer v;
+        integer nlen;
+        integer k;
         reg ok;
+        reg [7:0] expc [0:4];
         begin
             ok = 1;
+            nlen = 4;
             if (uut.u_lcd.line1[0] !== "R" || uut.u_lcd.line1[1] !== "U" ||
-                uut.u_lcd.line1[2] !== "N")
+                uut.u_lcd.line1[2] !== "N" || uut.u_lcd.line1[15] !== "I")
                 ok = 0;
-            if (uut.u_lcd.line2[0] !== "I" || uut.u_lcd.line2[1] !== "D" ||
-                uut.u_lcd.line2[2] !== " ")
-                ok = 0;
-            v = idv;
-            if (uut.u_lcd.line2[3] !== 8'h30 + (v / 1000)) ok = 0;
-            v = v % 1000;
-            if (uut.u_lcd.line2[4] !== 8'h30 + (v / 100)) ok = 0;
-            v = v % 100;
-            if (uut.u_lcd.line2[5] !== 8'h30 + (v / 10)) ok = 0;
-            if (uut.u_lcd.line2[6] !== 8'h30 + (v % 10)) ok = 0;
-            if (uut.u_lcd.line2[8] !== "P" || uut.u_lcd.line2[9] !== "I" ||
-                uut.u_lcd.line2[10] !== "D" || uut.u_lcd.line2[12] !== 8'h30 + pidv)
+            case (idv)
+                0: begin
+                    nlen = 4;
+                    expc[0] = "A"; expc[1] = "R"; expc[2] = "E"; expc[3] = "A";
+                end
+                1: begin
+                    nlen = 5;
+                    expc[0] = "B"; expc[1] = "U"; expc[2] = "S";
+                    expc[3] = "C"; expc[4] = "A";
+                end
+                2: begin
+                    nlen = 3;
+                    expc[0] = "F"; expc[1] = "A"; expc[2] = "T";
+                end
+                9: begin
+                    nlen = 4;
+                    expc[0] = "S"; expc[1] = "O"; expc[2] = "R"; expc[3] = "T";
+                end
+                default: ok = 0;
+            endcase
+            for (k = 0; k < nlen; k = k + 1)
+                if (uut.u_lcd.line2[k] !== expc[k])
+                    ok = 0;
+            if (uut.u_lcd.line2[nlen] !== " " ||
+                uut.u_lcd.line2[nlen + 1] !== "P" ||
+                uut.u_lcd.line2[nlen + 2] !== "I" ||
+                uut.u_lcd.line2[nlen + 3] !== "D" ||
+                uut.u_lcd.line2[nlen + 4] !== " " ||
+                uut.u_lcd.line2[nlen + 5] !== (8'h30 + pidv))
                 ok = 0;
             if (!ok) begin
-                $display("FAIL a tela RUN nao mostrou o ID %0d e o PID %0d",
+                $display("FAIL a tela RUN nao mostrou a palavra %0d e o PID %0d",
                          idv, pidv);
                 show_screen();
                 fails = fails + 1;
@@ -442,7 +462,9 @@ module tb_uso;
             if (uut.user_mode === 1'b1 && uut.pc === 32'd3072) begin
                 pid = uut.disp_pid;
                 id  = uut.disp_id;
-                sector = 1 + 3 * (id - 1);
+                if (pid == 0 && place0 >= 0)
+                    id = place0;
+                sector = 1 + 3 * id;
                 mem_ok(0, sector, ok);
                 if (pid == 0 && !snap0) begin
                     snap0 = 1;
@@ -531,7 +553,7 @@ module tb_uso;
         begin
             pid_now = uut.disp_pid;
             if (uut.cause_reg !== 32'd3 || uut.user_mode !== 1'b0 ||
-                uut.disp_mode !== 8'd3) begin
+                uut.disp_mode !== 8'd14) begin
                 $display("FAIL a entrada nao ficou no programa que estava na tela");
                 fails = fails + 1;
             end
@@ -563,11 +585,11 @@ module tb_uso;
                 swv = 0;
             end
 
-            pulse_key(3);
             pulse_key(2);
+            pulse_key(3);
             @(posedge uut.clk_cpu);
             #1;
-            if (uut.disp_mode !== 8'd3 || uut.disp_sel !== 5'd0 ||
+            if (uut.disp_mode !== 8'd14 || uut.disp_sel !== 5'd0 ||
                 uut.disp_pid !== pid_now || !uut.stall_in) begin
                 $display("FAIL as setas na hora de digitar mudaram a tela");
                 fails = fails + 1;
@@ -609,7 +631,7 @@ module tb_uso;
             #1;
             pid_now = uut.disp_pid;
             if (uut.cause_reg !== 32'd4 || uut.user_mode !== 1'b0 ||
-                uut.disp_mode !== 8'd3) begin
+                uut.disp_mode !== 8'd15 || uut.u_lcd.line1[15] !== "O") begin
                 $display("FAIL a saida saiu da tela RUN");
                 fails = fails + 1;
             end
@@ -628,11 +650,11 @@ module tb_uso;
                 fails = fails + 1;
             end
             check_digits(uut.out_reg);
-            pulse_key(3);
             pulse_key(2);
+            pulse_key(3);
             @(posedge uut.clk_cpu);
             #1;
-            if (uut.disp_mode !== 8'd3 || uut.disp_sel !== 5'd0 ||
+            if (uut.disp_mode !== 8'd15 || uut.disp_sel !== 5'd0 ||
                 uut.disp_pid !== pid_now || !uut.stall_out) begin
                 $display("FAIL as setas na hora da saida mudaram a tela");
                 fails = fails + 1;
@@ -659,8 +681,8 @@ module tb_uso;
                 if (!mashed && snap0 && uut.disp_mode === 8'd3 &&
                     !uut.stall_in && !uut.stall_out) begin
                     mashed = 1;
-                    pulse_key(3);
                     pulse_key(2);
+                    pulse_key(3);
                     @(posedge uut.clk_cpu);
                     #1;
                     if (uut.disp_mode === 8'd3 && uut.disp_sel !== 5'd0) begin
@@ -745,6 +767,7 @@ module tb_uso;
 
     initial begin
         fails = 0;
+        place0 = -1;
         round_base = 0;
         outs = 0;
         SW = 18'd0;
@@ -756,17 +779,17 @@ module tb_uso;
         /* ---------- Menu ---------- */
         $display("-- menu");
         boot_to_menu();
-        pulse_key(3);
+        pulse_key(2);
         see(2, ">2 MLT          ");
-        pulse_key(3);
+        pulse_key(2);
         see(2, ">3 ARQ          ");
-        pulse_key(3);
+        pulse_key(2);
         see(2, ">1 RUN          ");
-        pulse_key(2);
+        pulse_key(3);
         see(2, ">3 ARQ          ");
-        pulse_key(2);
+        pulse_key(3);
         see(2, ">2 MLT          ");
-        pulse_key(2);
+        pulse_key(3);
         see(1, "MENU            ");
         see(2, ">1 RUN          ");
         if (uut.disp_sel !== 0) begin
@@ -780,20 +803,25 @@ module tb_uso;
         $display("-- criar pasta");
         round_base = fails;
         choose_menu(2);
-        wait_row(21, 0, 0, 1);
+        wait_row(22, 0, 0, 0);
         see(1, "PASTA           ");
+        see(2, ">VOLTA          ");
+        pulse_key(2);
+        wait_row(22, 1, 0, 1);
         see(2, ">RAIZ           ");
-        pulse_key(3);
-        wait_row(21, 1, 0, 4);
+        pulse_key(2);
+        wait_row(22, 2, 0, 4);
         see(2, ">CRIAR          ");
         pulse_key(1);
         wait_row(13, 0, 0, 0);
         see(1, "NOME            ");
         see(2, ">LAB            ");
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
-        pulse_key(3);
-        wait_row(22, 1, 0, 2);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        wait_row(23, 1, 0, 1);
+        pulse_key(2);
+        wait_row(23, 2, 0, 2);
         see(2, ">LAB            ");
         pulse_key(1);
         wait_row(10, 0, 0, 0);
@@ -806,8 +834,8 @@ module tb_uso;
             $display("FAIL a pasta nova nao abriu vazia");
             fails = fails + 1;
         end
-        pulse_key(3);
         pulse_key(2);
+        pulse_key(3);
         @(posedge uut.clk_cpu);
         #1;
         if (uut.disp_mode !== 8'd40 || uut.disp_sel !== 0) begin
@@ -815,25 +843,28 @@ module tb_uso;
             fails = fails + 1;
         end
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
-        see(2, ">RAIZ           ");
+        wait_row(23, 0, 0, 0);
+        see(2, ">VOLTA          ");
         still_idle();
         show_round("criar: a pasta LAB abre so com VOLTA e a seta nao sai");
 
         /* ---------- Mover o fatorial, recusar apagar, cancelar ---------- */
         $display("-- mover e recusar");
         round_base = fails;
+        pulse_key(2);
+        wait_row(23, 1, 0, 1);
+        see(2, ">RAIZ           ");
         pulse_key(1);
         wait_row(50, 0, 0, 0);
         see(2, ">VOLTA          ");
         /* A lista so troca o nome quando o kernel redesenha. A seta espera. */
-        pulse_key(3);
+        pulse_key(2);
         wait_row(50, 1, 0, 3);
         see(2, ">AREA           ");
-        pulse_key(3);
+        pulse_key(2);
         wait_row(50, 2, 1, 3);
         see(2, ">BUSCA          ");
-        pulse_key(3);
+        pulse_key(2);
         wait_row(50, 3, 2, 3);
         see(2, ">FAT            ");
         pulse_key(1);
@@ -842,7 +873,7 @@ module tb_uso;
         pulse_key(1);
         wait_row(21, 0, 0, 1);
         see(2, ">RAIZ           ");
-        pulse_key(3);
+        pulse_key(2);
         wait_row(21, 1, 0, 2);
         see(2, ">LAB            ");
         if (uut.disp_nitems !== 5'd2) begin
@@ -850,43 +881,46 @@ module tb_uso;
             fails = fails + 1;
         end
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        wait_row(23, 1, 0, 1);
         pulse_key(1);
         wait_row(49, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(49, 1, 0, 3);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(49, 2, 1, 3);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(49, 3, 3, 3);
         see(2, ">FIB            ");
-        pulse_key(2);
+        pulse_key(3);
         wait_row(49, 2, 1, 3);
-        pulse_key(2);
+        pulse_key(3);
         wait_row(49, 1, 0, 3);
-        pulse_key(2);
+        pulse_key(3);
         wait_row(49, 0, 0, 0);
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
-        pulse_key(3);
-        wait_row(22, 1, 0, 2);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        pulse_key(2);
+        wait_row(23, 2, 0, 2);
         pulse_key(1);
         wait_row(10, 0, 0, 0);
         pulse_key(1);
         wait_row(41, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(41, 1, 2, 3);
         see(2, ">FAT            ");
-        pulse_key(2);
+        pulse_key(3);
         wait_row(41, 0, 0, 0);
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
-
-        pulse_key(3);
-        wait_row(22, 1, 0, 2);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        pulse_key(2);
+        wait_row(23, 2, 0, 2);
         pulse_key(1);
         wait_row(10, 0, 0, 0);
-        keys(3, 2);
+        keys(2, 2);
         wait_row(10, 2, 0, 0);
         see(2, ">APAGA          ");
         pulse_key(1);
@@ -897,42 +931,45 @@ module tb_uso;
             fails = fails + 1;
         end
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
-        pulse_key(3);
-        wait_row(22, 1, 0, 2);
-        see(2, ">LAB            ");
+        wait_row(23, 0, 0, 0);
         pulse_key(2);
-        wait_row(22, 0, 0, 1);
+        pulse_key(2);
+        wait_row(23, 2, 0, 2);
+        see(2, ">LAB            ");
+        pulse_key(3);
+        wait_row(23, 1, 0, 1);
 
         pulse_key(1);
         wait_row(49, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(49, 1, 0, 3);
         see(2, ">AREA           ");
         pulse_key(1);
         wait_row(9, 0, 0, 0);
-        keys(3, 2);
+        keys(2, 2);
         wait_row(9, 2, 0, 0);
         see(2, ">APAGA          ");
         pulse_key(1);
         wait_row(11, 0, 0, 0);
         see(1, "CONFIRMA        ");
         see(2, ">SIM            ");
-        pulse_key(3);
+        pulse_key(2);
         wait_row(11, 1, 0, 0);
         see(2, ">NAO            ");
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        wait_row(23, 1, 0, 1);
         pulse_key(1);
         wait_row(49, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(49, 1, 0, 3);
         see(2, ">AREA           ");
-        pulse_key(2);
+        pulse_key(3);
         wait_row(49, 0, 0, 0);
         see(2, ">VOLTA          ");
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
+        wait_row(23, 0, 0, 0);
         still_idle();
         show_round("mover: FAT sai da raiz; pasta cheia da ERR; NAO conserva AREA");
 
@@ -947,13 +984,13 @@ module tb_uso;
             $display("FAIL executar ofereceu criar pasta");
             fails = fails + 1;
         end
-        pulse_key(3);
+        pulse_key(2);
         wait_row(21, 1, 0, 2);
         see(2, ">LAB            ");
-        pulse_key(3);
+        pulse_key(2);
         wait_row(21, 0, 0, 1);
         see(2, ">RAIZ           ");
-        pulse_key(3);
+        pulse_key(2);
         wait_row(21, 1, 0, 2);
         pulse_key(1);
         wait_row(41, 0, 0, 0);
@@ -961,11 +998,11 @@ module tb_uso;
         pulse_key(1);
         wait_row(21, 0, 0, 1);
         still_idle();
-        pulse_key(3);
+        pulse_key(2);
         wait_row(21, 1, 0, 2);
         pulse_key(1);
         wait_row(41, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(41, 1, 2, 3);
         see(2, ">FAT            ");
         pulse_key(1);
@@ -974,8 +1011,8 @@ module tb_uso;
             fails = fails + 1;
         end
         wait_mode(3);
-        if (uut.disp_id !== 10'd3 || uut.disp_pid !== 4'd0) begin
-            $display("FAIL RUN id %0d pid %0d", uut.disp_id, uut.disp_pid);
+        if (uut.disp_id !== 10'd2 || uut.disp_pid !== 4'd0) begin
+            $display("FAIL RUN palavra %0d pid %0d", uut.disp_id, uut.disp_pid);
             fails = fails + 1;
         end
         procs = 1;
@@ -988,7 +1025,7 @@ module tb_uso;
         exp0 = 120;
         exp1 = 0;
         check_switch = 0;
-        want_id0 = 3;
+        want_id0 = 2;
         want_id1 = 0;
         service_round();
         show_round("sem preempcao: FAT na pasta, timer desligado, volta ao menu");
@@ -1000,23 +1037,23 @@ module tb_uso;
         wait_mode(7);
         see(1, "QUANTOS         ");
         see(2, ">01             ");
-        pulse_key(3);
+        pulse_key(2);
         see(2, ">02             ");
         pulse_key(1);
         wait_row(21, 0, 0, 1);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(21, 1, 0, 2);
         pulse_key(1);
         wait_row(41, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(41, 1, 2, 3);
         pulse_key(1);
         wait_row(21, 0, 0, 1);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(21, 1, 0, 2);
         pulse_key(1);
         wait_row(41, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(41, 1, 2, 3);
         pulse_key(1);
         procs = 2;
@@ -1030,54 +1067,58 @@ module tb_uso;
         exp0 = 120;
         exp1 = 6;
         check_switch = 1;
-        want_id0 = 3;
-        want_id1 = 3;
+        want_id0 = 2;
+        want_id1 = 2;
         service_round();
         show_round("preempcao: dois FAT na pasta, dados separados, volta na instrucao");
 
-        /* ---------- Renomear. O ID da tela RUN continua 3 ---------- */
+        /* ---------- Renomear. A tela RUN passa a mostrar SORT ---------- */
         $display("-- renomear");
         round_base = fails;
         choose_menu(2);
-        wait_row(22, 0, 0, 1);
-        pulse_key(3);
-        wait_row(22, 1, 0, 2);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        pulse_key(2);
+        wait_row(23, 2, 0, 2);
         pulse_key(1);
         wait_row(10, 0, 0, 0);
         pulse_key(1);
         wait_row(41, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(41, 1, 2, 3);
         see(2, ">FAT            ");
         pulse_key(1);
         wait_row(9, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(9, 1, 0, 0);
         see(2, ">RENOME         ");
         pulse_key(1);
         wait_row(12, 0, 0, 0);
         see(2, ">AREA           ");
-        keys(3, 9);
+        keys(2, 9);
         wait_row(12, 9, 0, 0);
         see(2, ">SORT           ");
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
-        pulse_key(3);
-        wait_row(22, 1, 0, 2);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        pulse_key(2);
+        wait_row(23, 2, 0, 2);
         pulse_key(1);
         wait_row(10, 0, 0, 0);
         pulse_key(1);
         wait_row(41, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(41, 1, 9, 3);
         see(2, ">SORT           ");
-        pulse_key(2);
+        pulse_key(3);
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        wait_row(23, 1, 0, 1);
         pulse_key(1);
         wait_row(49, 0, 0, 0);
         for (n = 1; n <= 9; n = n + 1) begin
-            pulse_key(3);
+            pulse_key(2);
             if (n < 3)
                 wait_row(49, n, n - 1, 3);
             else
@@ -1092,17 +1133,17 @@ module tb_uso;
         round_base = fails;
         choose_menu(0);
         wait_row(21, 0, 0, 1);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(21, 1, 0, 2);
         pulse_key(1);
         wait_row(41, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(41, 1, 9, 3);
         see(2, ">SORT           ");
         pulse_key(1);
         wait_mode(3);
-        if (uut.disp_id !== 10'd3 || uut.disp_pid !== 4'd0) begin
-            $display("FAIL depois do apelido RUN id %0d pid %0d",
+        if (uut.disp_id !== 10'd9 || uut.disp_pid !== 4'd0) begin
+            $display("FAIL depois do apelido RUN palavra %0d pid %0d",
                      uut.disp_id, uut.disp_pid);
             fails = fails + 1;
         end
@@ -1116,36 +1157,40 @@ module tb_uso;
         exp0 = 24;
         exp1 = 0;
         check_switch = 0;
-        want_id0 = 3;
+        want_id0 = 9;
         want_id1 = 0;
+        place0 = 2;
         service_round();
-        show_round("sem preempcao: a tela diz SORT e o ID continua 3");
+        place0 = -1;
+        show_round("sem preempcao: a tela diz SORT e o PID 0");
 
         /* ---------- Apagar o programa e a pasta vazia ---------- */
         $display("-- apagar");
         round_base = fails;
         choose_menu(2);
-        wait_row(22, 0, 0, 1);
-        pulse_key(3);
-        wait_row(22, 1, 0, 2);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        pulse_key(2);
+        wait_row(23, 2, 0, 2);
         pulse_key(1);
         wait_row(10, 0, 0, 0);
         pulse_key(1);
         wait_row(41, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(41, 1, 9, 3);
         pulse_key(1);
         wait_row(9, 0, 0, 0);
-        keys(3, 2);
+        keys(2, 2);
         wait_row(9, 2, 0, 0);
         see(2, ">APAGA          ");
         pulse_key(1);
         wait_row(11, 0, 0, 0);
         see(2, ">SIM            ");
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
-        pulse_key(3);
-        wait_row(22, 1, 0, 2);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        pulse_key(2);
+        wait_row(23, 2, 0, 2);
         pulse_key(1);
         wait_row(10, 0, 0, 0);
         pulse_key(1);
@@ -1156,24 +1201,26 @@ module tb_uso;
             fails = fails + 1;
         end
         pulse_key(1);
-        wait_row(22, 0, 0, 1);
-        pulse_key(3);
-        wait_row(22, 1, 0, 2);
+        wait_row(23, 0, 0, 0);
+        pulse_key(2);
+        pulse_key(2);
+        wait_row(23, 2, 0, 2);
         pulse_key(1);
         wait_row(10, 0, 0, 0);
-        keys(3, 2);
+        keys(2, 2);
         wait_row(10, 2, 0, 0);
         pulse_key(1);
         wait_row(11, 0, 0, 0);
         see(2, ">SIM            ");
         pulse_key(1);
-        wait_row(21, 0, 0, 1);
-        if (uut.disp_nitems !== 5'd2) begin
+        wait_row(22, 0, 0, 0);
+        if (uut.disp_nitems !== 5'd3) begin
             $display("FAIL a pasta vazia continuou na lista");
             fails = fails + 1;
         end
-        pulse_key(3);
-        wait_row(21, 1, 0, 4);
+        pulse_key(2);
+        pulse_key(2);
+        wait_row(22, 2, 0, 4);
         see(2, ">CRIAR          ");
         still_idle();
         outs = 0;
@@ -1194,7 +1241,7 @@ module tb_uso;
             $display("FAIL a raiz nao ficou com nove programas");
             fails = fails + 1;
         end
-        pulse_key(3);
+        pulse_key(2);
         wait_row(49, 1, 0, 3);
         see(2, ">AREA           ");
         pulse_key(1);
@@ -1209,7 +1256,7 @@ module tb_uso;
         exp0 = 12;
         exp1 = 0;
         check_switch = 0;
-        want_id0 = 1;
+        want_id0 = 0;
         want_id1 = 0;
         service_round();
         show_round("sem preempcao: depois de apagar, AREA roda sozinha");
@@ -1219,35 +1266,36 @@ module tb_uso;
         round_base = fails;
         choose_menu(2);
         for (k = 0; k < 7; k = k + 1) begin
-            wait_row(21 + k, 0, 0, 1);
-            keys(3, k + 1);
-            wait_row(21 + k, k + 1, 0, 4);
+            wait_row(22 + k, 0, 0, 0);
+            keys(2, k + 2);
+            wait_row(22 + k, k + 2, 0, 4);
             see(2, ">CRIAR          ");
             pulse_key(1);
             wait_row(13, 0, 0, 0);
-            keys(3, k);
+            keys(2, k);
             wait_row(13, k, 0, 0);
             pulse_key(1);
         end
-        wait_row(28, 0, 0, 1);
-        if (uut.disp_nitems !== 5'd9) begin
+        wait_row(29, 0, 0, 0);
+        if (uut.disp_nitems !== 5'd10) begin
             $display("FAIL a lista de pastas tem %0d linhas", uut.disp_nitems);
             fails = fails + 1;
         end
-        keys(3, 8);
-        wait_row(28, 8, 0, 4);
+        keys(2, 9);
+        wait_row(29, 9, 0, 4);
         see(2, ">CRIAR          ");
         pulse_key(1);
         wait_mode(5);
         see(1, "ERR             ");
         pulse_key(1);
-        wait_row(28, 0, 0, 1);
-        if (uut.disp_nitems !== 5'd9) begin
+        wait_row(29, 0, 0, 0);
+        if (uut.disp_nitems !== 5'd10) begin
             $display("FAIL o erro criou uma pasta");
             fails = fails + 1;
         end
-        pulse_key(3);
-        wait_row(28, 1, 0, 2);
+        pulse_key(2);
+        pulse_key(2);
+        wait_row(29, 2, 0, 2);
         see(2, ">LAB            ");
         still_idle();
         outs = 0;

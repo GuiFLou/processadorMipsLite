@@ -74,26 +74,54 @@ module lcd_controller #(
     integer i;
     integer val;
     integer d0, d1, d2, d3;
+    integer nlen;
 
     /* Índice 0 desenha AREA. O modo 6 ainda escolhe pela seta;
      * a caminhada e o modo 12 usam a mesma tabela. */
+    /* at é a coluna da primeira letra. A lista usa 1, depois do ">". */
     task paint_prog_word;
         input [9:0] idx;
+        input integer at;
         begin
             case (idx)
-                10'd1: begin line2[1]="B"; line2[2]="U"; line2[3]="S"; line2[4]="C"; line2[5]="A"; end
-                10'd2: begin line2[1]="F"; line2[2]="A"; line2[3]="T"; end
-                10'd3: begin line2[1]="F"; line2[2]="I"; line2[3]="B"; end
-                10'd4: begin line2[1]="G"; line2[2]="C"; line2[3]="D"; end
-                10'd5: begin line2[1]="M"; line2[2]="E"; line2[3]="D"; line2[4]="I"; line2[5]="A"; end
-                10'd6: begin line2[1]="P"; line2[2]="R"; line2[3]="I"; line2[4]="M"; line2[5]="O"; end
-                10'd7: begin line2[1]="P"; line2[2]="O"; line2[3]="T"; end
-                10'd8: begin line2[1]="D"; line2[2]="I"; line2[3]="G"; end
-                10'd9: begin line2[1]="S"; line2[2]="O"; line2[3]="R"; line2[4]="T"; end
-                default: begin line2[1]="A"; line2[2]="R"; line2[3]="E"; line2[4]="A"; end
+                10'd1: begin
+                    line2[at]="B"; line2[at+1]="U"; line2[at+2]="S";
+                    line2[at+3]="C"; line2[at+4]="A";
+                end
+                10'd2: begin line2[at]="F"; line2[at+1]="A"; line2[at+2]="T"; end
+                10'd3: begin line2[at]="F"; line2[at+1]="I"; line2[at+2]="B"; end
+                10'd4: begin line2[at]="G"; line2[at+1]="C"; line2[at+2]="D"; end
+                10'd5: begin
+                    line2[at]="M"; line2[at+1]="E"; line2[at+2]="D";
+                    line2[at+3]="I"; line2[at+4]="A";
+                end
+                10'd6: begin
+                    line2[at]="P"; line2[at+1]="R"; line2[at+2]="I";
+                    line2[at+3]="M"; line2[at+4]="O";
+                end
+                10'd7: begin line2[at]="P"; line2[at+1]="O"; line2[at+2]="T"; end
+                10'd8: begin line2[at]="D"; line2[at+1]="I"; line2[at+2]="G"; end
+                10'd9: begin
+                    line2[at]="S"; line2[at+1]="O"; line2[at+2]="R"; line2[at+3]="T";
+                end
+                default: begin
+                    line2[at]="A"; line2[at+1]="R"; line2[at+2]="E"; line2[at+3]="A";
+                end
             endcase
         end
     endtask
+
+    /* 0 AREA, 9 SORT, 1/5/6 com cinco letras, o resto com três. */
+    function integer prog_len;
+        input [9:0] idx;
+        begin
+            case (idx)
+                10'd1, 10'd5, 10'd6: prog_len = 5;
+                10'd2, 10'd3, 10'd4, 10'd7, 10'd8: prog_len = 3;
+                default: prog_len = 4;
+            endcase
+        end
+    endfunction
 
     /* Índice 0 desenha LAB. Não é a palavra RAIZ: essa é o tipo 1. */
     task paint_dir_word;
@@ -167,25 +195,29 @@ module lcd_controller #(
                 endcase
             end
             8'd2: begin
-                line1[0]="B"; line1[1]="E"; line1[2]="M"; line1[3]="-";
-                line1[4]="V"; line1[5]="I"; line1[6]="N"; line1[7]="D";
-                line1[8]="O";
-                line2[0]="S"; line2[1]="O";
+                line1[0]="B"; line1[1]="e"; line1[2]="m"; line1[3]=" ";
+                line1[4]="v"; line1[5]="i"; line1[6]="n"; line1[7]="d";
+                line1[8]="o"; line1[9]=" "; line1[10]="a"; line1[11]="o";
+                line2[0]="G"; line2[1]="u"; line2[2]="i"; line2[3]="n";
+                line2[4]="d"; line2[5]="o"; line2[6]="w"; line2[7]="s";
             end
-            8'd3: begin
+            8'd3, 8'd14, 8'd15: begin
                 line1[0] = "R"; line1[1] = "U"; line1[2] = "N";
-                line2[0] = "I"; line2[1] = "D"; line2[2] = " ";
-                split_id(id_q);
-                line2[3] = 8'h30 + d3[3:0];
-                line2[4] = 8'h30 + d2[3:0];
-                line2[5] = 8'h30 + d1[3:0];
-                line2[6] = 8'h30 + d0[3:0];
-                line2[7] = " ";
-                line2[8] = "P"; line2[9] = "I"; line2[10] = "D"; line2[11] = " ";
+                if (mode_q == 8'd14)
+                    line1[15] = "I";
+                if (mode_q == 8'd15)
+                    line1[15] = "O";
+                paint_prog_word(id_q, 0);
+                nlen = prog_len(id_q);
+                line2[nlen]   = " ";
+                line2[nlen+1] = "P";
+                line2[nlen+2] = "I";
+                line2[nlen+3] = "D";
+                line2[nlen+4] = " ";
                 if (pid_q >= 4'd10)
-                    line2[12] = "-";
+                    line2[nlen+5] = "-";
                 else
-                    line2[12] = 8'h30 + pid_q;
+                    line2[nlen+5] = 8'h30 + pid_q;
             end
             8'd4: begin
                 line1[0] = "O"; line1[1] = "K";
@@ -246,7 +278,7 @@ module lcd_controller #(
             8'd12: begin
                 line1[0]="N"; line1[1]="O"; line1[2]="M"; line1[3]="E";
                 line2[0] = ">";
-                paint_prog_word(sel_q);
+                paint_prog_word(sel_q, 1);
             end
             8'd13: begin
                 line1[0]="N"; line1[1]="O"; line1[2]="M"; line1[3]="E";
@@ -273,9 +305,9 @@ module lcd_controller #(
                 line2[4]=" "; line2[5]="3";
             end
             default: begin
-                if ((mode_q >= 8'd20 && mode_q <= 8'd28) ||
+                if ((mode_q >= 8'd20 && mode_q <= 8'd29) ||
                     (mode_q >= 8'd40 && mode_q <= 8'd50)) begin
-                    if (mode_q <= 8'd28) begin
+                    if (mode_q <= 8'd29) begin
                         line1[0]="P"; line1[1]="A"; line1[2]="S";
                         line1[3]="T"; line1[4]="A";
                     end else begin
@@ -286,7 +318,7 @@ module lcd_controller #(
                         4'd0: begin line2[1]="V"; line2[2]="O"; line2[3]="L"; line2[4]="T"; line2[5]="A"; end
                         4'd1: begin line2[1]="R"; line2[2]="A"; line2[3]="I"; line2[4]="Z"; end
                         4'd2: paint_dir_word(id_q);
-                        4'd3: paint_prog_word(id_q);
+                        4'd3: paint_prog_word(id_q, 1);
                         4'd4: begin line2[1]="C"; line2[2]="R"; line2[3]="I"; line2[4]="A"; line2[5]="R"; end
                         default: ;
                     endcase

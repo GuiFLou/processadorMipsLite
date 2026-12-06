@@ -133,49 +133,49 @@ module tb_lcd;
         end else
             $display("PASS LCD: MENU na linha 1");
 
-        pulse_key(3);
+        pulse_key(2);
         @(posedge uut.clk_cpu);
         @(posedge uut.clk_cpu);
         if (uut.disp_sel !== 5'd1) begin
-            $display("FAIL KEY3: sel=%0d", uut.disp_sel);
+            $display("FAIL KEY2: sel=%0d", uut.disp_sel);
             fails = fails + 1;
         end else
-            $display("PASS KEY3: sel=1");
-
-        pulse_key(3);
-        @(posedge uut.clk_cpu);
-        @(posedge uut.clk_cpu);
-        if (uut.disp_sel !== 5'd2) begin
-            $display("FAIL KEY3#2: sel=%0d", uut.disp_sel);
-            fails = fails + 1;
-        end
-
-        pulse_key(3);
-        @(posedge uut.clk_cpu);
-        @(posedge uut.clk_cpu);
-        if (uut.disp_sel !== 5'd0) begin
-            $display("FAIL KEY3 wrap: sel=%0d", uut.disp_sel);
-            fails = fails + 1;
-        end else
-            $display("PASS KEY3: sel voltou a 0");
+            $display("PASS KEY2: sel=1");
 
         pulse_key(2);
         @(posedge uut.clk_cpu);
         @(posedge uut.clk_cpu);
         if (uut.disp_sel !== 5'd2) begin
+            $display("FAIL KEY2#2: sel=%0d", uut.disp_sel);
+            fails = fails + 1;
+        end
+
+        pulse_key(2);
+        @(posedge uut.clk_cpu);
+        @(posedge uut.clk_cpu);
+        if (uut.disp_sel !== 5'd0) begin
             $display("FAIL KEY2 wrap: sel=%0d", uut.disp_sel);
             fails = fails + 1;
         end else
-            $display("PASS KEY2: sel foi a 2");
+            $display("PASS KEY2: sel voltou a 0");
 
         pulse_key(3);
         @(posedge uut.clk_cpu);
         @(posedge uut.clk_cpu);
-        pulse_key(3);
+        if (uut.disp_sel !== 5'd2) begin
+            $display("FAIL KEY3 wrap: sel=%0d", uut.disp_sel);
+            fails = fails + 1;
+        end else
+            $display("PASS KEY3: sel foi a 2");
+
+        pulse_key(2);
+        @(posedge uut.clk_cpu);
+        @(posedge uut.clk_cpu);
+        pulse_key(2);
         @(posedge uut.clk_cpu);
         @(posedge uut.clk_cpu);
         if (uut.disp_sel !== 5'd1) begin
-            $display("FAIL KEY3 volta: sel=%0d", uut.disp_sel);
+            $display("FAIL KEY2 volta: sel=%0d", uut.disp_sel);
             fails = fails + 1;
         end
 
@@ -344,25 +344,42 @@ module tb_lcd;
 
         force uut.disp_mode = 8'd2;
         repeat (8) @(posedge CLOCK_50);
-        if (uut.u_lcd.line1[0] !== "B" || uut.u_lcd.line1[3] !== "-" ||
-            uut.u_lcd.line1[8] !== "O" || uut.u_lcd.line2[0] !== "S" ||
-            uut.u_lcd.line2[1] !== "O") begin
-            $display("FAIL catalogo BEM-VINDO");
+        if (uut.u_lcd.line1[0] !== "B" || uut.u_lcd.line1[1] !== "e" ||
+            uut.u_lcd.line1[4] !== "v" || uut.u_lcd.line1[11] !== "o" ||
+            uut.u_lcd.line2[0] !== "G" || uut.u_lcd.line2[7] !== "s") begin
+            $display("FAIL catalogo boas-vindas");
             fails = fails + 1;
         end else
-            $display("PASS catalogo: BEM-VINDO");
+            $display("PASS catalogo: Bem vindo ao / Guindows");
 
         force uut.disp_mode = 8'd3;
-        force uut.disp_id   = 10'd1;
+        force uut.disp_id   = 10'd0;
         force uut.disp_pid  = 4'd0;
         repeat (8) @(posedge CLOCK_50);
         if (uut.disp_nitems !== 5'd1 ||
-            uut.u_lcd.line2[0] !== "I" || uut.u_lcd.line2[3] !== "0" ||
-            uut.u_lcd.line2[6] !== "1" || uut.u_lcd.line2[12] !== "0") begin
-            $display("FAIL catalogo RUN id 1 pid 0");
+            uut.u_lcd.line1[0] !== "R" ||
+            uut.u_lcd.line2[0] !== "A" || uut.u_lcd.line2[3] !== "A" ||
+            uut.u_lcd.line2[5] !== "P" || uut.u_lcd.line2[9] !== "0") begin
+            $display("FAIL catalogo RUN palavra 0 pid 0");
             fails = fails + 1;
         end else
-            $display("PASS catalogo: RUN 0001 PID 0");
+            $display("PASS catalogo: RUN AREA PID 0");
+        force uut.disp_mode = 8'd14;
+        repeat (8) @(posedge CLOCK_50);
+        if (uut.disp_nitems !== 5'd1 || uut.u_lcd.line1[15] !== "I" ||
+            uut.u_lcd.line2[0] !== "A" || uut.u_lcd.line2[9] !== "0") begin
+            $display("FAIL catalogo modo 14");
+            fails = fails + 1;
+        end else
+            $display("PASS catalogo: modo 14 com I");
+        force uut.disp_mode = 8'd15;
+        repeat (8) @(posedge CLOCK_50);
+        if (uut.disp_nitems !== 5'd1 || uut.u_lcd.line1[15] !== "O" ||
+            uut.u_lcd.line1[0] !== "R" || uut.u_lcd.line2[5] !== "P") begin
+            $display("FAIL catalogo modo 15");
+            fails = fails + 1;
+        end else
+            $display("PASS catalogo: modo 15 com O");
 
         force uut.disp_mode = 8'd9;
         force uut.disp_sel  = 5'd0;
@@ -494,6 +511,15 @@ module tb_lcd;
             fails = fails + 1;
         end else
             $display("PASS caminhada: CRIAR");
+        force uut.disp_mode = 8'd29;
+        force uut.disp_pid  = 4'd0;
+        repeat (8) @(posedge CLOCK_50);
+        if (uut.disp_nitems !== 5'd10 ||
+            uut.u_lcd.line1[0] !== "P" || uut.u_lcd.line2[1] !== "V") begin
+            $display("FAIL caminhada modo 29");
+            fails = fails + 1;
+        end else
+            $display("PASS caminhada: modo 29 com dez linhas");
 
         force uut.disp_mode = 8'd8;
         repeat (8) @(posedge CLOCK_50);

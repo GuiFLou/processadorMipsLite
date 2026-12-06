@@ -23,7 +23,7 @@ resumo das memórias em [`context/MEMORIAS.md`](context/MEMORIAS.md).
 | `hd_sim.v` | HD de 64 setores × 256 palavras, MMIO em 4092–4095. Base de IMEM só em 3072–3584. Carrega `hd_image.txt`. |
 | `lcd_controller.v` | LCD 16×2 no domínio de 50 MHz. Desenha as telas fixas escolhidas por `display_ctx`. |
 | `divisor_freq.v`, `debounce.v` | Geração do `clk_cpu` e debounce dos KEY. |
-| `bin32_to_bcd7.v`, `hex7seg.v` | Último `OUT` em decimal nos HEX0–HEX6. |
+| `bin32_to_bcd7.v`, `hex7seg.v` | Último `OUT` em decimal nos HEX0–HEX6. Entrar no modo 1 apaga os segmentos até o próximo `OUT`. |
 | `single_port_rom.v` | ROM antiga de 1024 palavras. Fora do top-level e do `.qsf`. |
 | `tb_*.v`, `tb_*.txt` | Testbenches e os programas que eles carregam. `tb_trap.cms` é a fonte de `tb_trap.txt`. |
 | `Processador_GUI_MIPS.qpf/.qsf/.sdc` | Projeto do Quartus. |
@@ -32,9 +32,9 @@ resumo das memórias em [`context/MEMORIAS.md`](context/MEMORIAS.md).
 ## Imagens de memória
 
 - `so.txt`: imagem de reset da IMEM, com 4096 linhas, lida também pelo
-  `tb_menu`. As palavras 0–1768 são
-  o kernel compilado (iguais a `../so/src/so.txt`), 1769–3070 são NOP, a 3071
-  é `J 3071` e 3072–4095 ficam em zero. Nenhum script do repositório monta
+  `tb_menu`. As palavras 0–3016 são o kernel compilado (iguais a
+  `../so/src/so.txt`), 3017–3070 são NOP, a 3071 é `J 3071` e 3072–4095
+  ficam em zero. Nenhum script do repositório monta
   esse arquivo. A receita de shell que gera o arquivo atual, byte a byte, está
   em `../so/docs/CONTEXT.md`, na seção "Construção das imagens iniciais".
 - `hd_image.txt`: imagem inicial do HD, com 16.384 linhas (64 setores × 256).
@@ -43,8 +43,8 @@ resumo das memórias em [`context/MEMORIAS.md`](context/MEMORIAS.md).
   Setores 31–60: janelas dos PIDs 0–9, zeradas. O resto fica em zero.
   `../compilador/reset_tests.sh --target=os-user` regrava esses trios e zera
   as janelas.
-- `../so/src/so.txt`: o kernel sozinho, 1769 palavras, origem das palavras
-  0–1768 de `so.txt`. As palavras 3–44 são a rotina de trap (`_trap` e
+- `../so/src/so.txt`: o kernel sozinho, 3017 palavras, origem das palavras
+  0–3016 de `so.txt`. As palavras 3–44 são a rotina de trap (`_trap` e
   `_resume`) que o compilador emite porque o kernel usa `dispatch()`. É gerado pelo compilador e ignorado pelo git do
   repositório `so/`:
 
@@ -92,11 +92,11 @@ iverilog -o /tmp/tb_hd_map tb_hd_map.v hd_sim.v data_ram.v inst_mem_rw.v
 vvp -n /tmp/tb_hd_map
 ```
 
-Os outros dez instanciam o top-level inteiro e precisam das mesmas fontes:
+Os outros onze instanciam o top-level inteiro e precisam das mesmas fontes:
 
 ```bash
 cd processador
-for tb in tb_lcd tb_hd_stall tb_trap tb_menu tb_exec tb_borda tb_dez tb_fase3 tb_uso tb_falta; do
+for tb in tb_lcd tb_fecha tb_hd_stall tb_trap tb_menu tb_exec tb_borda tb_dez tb_fase3 tb_uso tb_falta; do
   iverilog -o /tmp/$tb $tb.v Processador_GUI_MIPS.v alu.v bin32_to_bcd7.v \
     control_unit.v data_ram.v debounce.v divisor_freq.v hd_sim.v hex7seg.v \
     inst_mem_rw.v lcd_controller.v regfile64.v sign_extend.v && vvp -n /tmp/$tb
@@ -110,7 +110,8 @@ Cada teste imprime uma linha `PASS` ou `FAIL` por verificação e termina com
 |-------|----------|---------------|
 | `tb_hd_map` | `so.txt` na IMEM | Assinatura do catálogo no `hd_image.txt`; base 3833 recusada para RAM; bases 0 e 3840 recusadas para IMEM; setor 1 copiado para a IMEM em 3072. |
 | `tb_hd_stall` | `tb_hd_stall.txt` | O `SW` em `hd_cmd` segura o PC durante a transferência, o PC avança uma vez e o setor 1 chega à folha. |
-| `tb_lcd` | `tb_lcd_mmio.txt` | `display_ctx` em 4091: escrita e leitura, KEY[2]/KEY[3], ack do KEY[1], o Enter de um `IN` sem ack, telas do catálogo e as telas 9–13, 20–28 e 40–50; o mesmo modo conserva a seta e a troca de faixa zera; o modo 3 com ID 1 e PID 0 continua em quatro dígitos; `SW` de um sentinela em 4088 fora da folha não desvia e lê 0; 8187 não é alias de 4091. |
+| `tb_lcd` | `tb_lcd_mmio.txt` | `display_ctx` em 4091: escrita e leitura, KEY[2]/KEY[3], ack do KEY[1], o Enter de um `IN` sem ack, telas do catálogo e as telas 9–13, 20–29 e 40–50; o mesmo modo conserva a seta e a troca de faixa zera; o modo 3 com índice 0 e PID 0 desenha AREA; os modos 14 e 15 repetem esse desenho com I ou O na coluna 15; `SW` de um sentinela em 4088 fora da folha não desvia e lê 0; 8187 não é alias de 4091. |
+| `tb_fecha` | `so.txt` | O que o catálogo anterior não distinguia. PID acima de 9 vira traço e o 9 continua dígito. O modo 29 desenha PASTA, tem 10 itens e abre em VOLTA; o 40 desenha PROG. Os modos 14 e 15 repetem nome e PID, com I ou O, e a seta não anda. Entrar no modo 1 apaga os sete HEX e guarda `out_reg`; os modos 3, 14 e 15 não apagam; o OUT seguinte acende. RUN, MLT e mover abrem a pasta em RAIZ. Confirmar VOLTA na opção 3 volta ao menu sem gravar o disco. |
 | `tb_trap` | `tb_trap.txt` | Kernel com `dispatch()`. Uma folha montada pelo teste em 3584 roda com o timer desligado: escrita fora de 1536–2303 some, leitura fora dá 0, `SW` em 4090 e em 4088 é ignorado e o `HLT` dá causa 2 com `epc` no próprio `HLT`. Depois o `sort` do setor 28 roda em 3072 com o timer ligado: 10 traps de `IN` e 10 de `OUT` sem stall nem 7-seg, todas as traps de timer depois de exatamente 50 instruções e a saída ordenada. |
 | `tb_menu` | `so.txt` | Imagem de reset real: boas-vindas, menu, opção 1 com a área (dois `IN` em trap, contexto salvo em 1024–1041, `OUT` 12), volta ao menu com `$gp` 0, opção 2 com dois fatoriais (saídas 120 e 6, PID alternando, janelas 31–33 e 34–36 diferentes) e um segundo programa na folha. Um Enter no ciclo do `SW` que redesenha a lista, ou entre o último `LW` do ack e esse `SW`, vale; um Enter no `SW` que troca RUN por MENU não confirma o MENU. |
 | `tb_exec` | `so.txt` | Sessão pelo menu. Cada saída é conferida: área 12, soma dos dígitos 13, área 8, área 20 com soma 10, fatoriais 120 e 6, soma 7. Fase 1: um processo com o timer desligado, volta na lista, janela limpa na rodada seguinte. Fase 2: quantidade 1 com o timer desligado; dois programas, o `IN` não troca o PID; preempção com janelas distintas no disco e o último processo seguindo sozinho. Setas durante RUN e durante o `IN` não andam. |
@@ -124,16 +125,12 @@ Cada teste imprime uma linha `PASS` ou `FAIL` por verificação e termina com
 ## Estado e riscos
 
 - A Fase 1 e a Fase 2 passam em simulação. Ainda não foram validadas na placa.
-- O último fit e o `.sof` em `output_files/` são de 2–3 de junho de 2026,
-  anteriores ao mapa de 4096 palavras. Esse fit usou 0 bits de memória
-  embarcada.
-- Risco de síntese pendente: `inst_mem_rw` e `data_ram` leem de forma
-  assíncrona (`assign rdata = mem[addr]`), e a RAM tem as duas portas de
-  escrita no mesmo `always`. Nesse estilo o Quartus não infere M9K. São cerca
-  de 262 mil bits (2 × 4096 × 32) que iriam para flip-flops, contra 114.480
-  elementos lógicos do EP4CE115. O `hd_sim` já usa `(* ramstyle = "M9K" *)`
-  com leitura síncrona. Antes de gravar a placa é preciso sintetizar de novo
-  e conferir o relatório de memória.
-- O hardware da Fase 2 está completo. O kernel despacha até dez processos
-  em round-robin; com um só pronto o timer fica desligado. A síntese na
+- O fonte pede M9K com leitura síncrona: `inst_mem_rw` e `data_ram` têm
+  `(* ramstyle = "M9K" *)` e `rdata_a <= mem[addr_a]` na borda; `hd_sim`
+  também pede `(* ramstyle = "M9K" *)`. Sem o relatório de síntese (`.rpt`)
+  não se confirma a inferência de M9K. `output_files/` contém só
+  `Processador_GUI_MIPS.sof`, de 2 de dezembro de 2026 (19:19:03,
+  3541771 bytes). A execução na placa não foi feita.
+- O hardware da Fase 2 está no top-level. O kernel despacha até dez processos
+  em round-robin; com um só pronto o timer fica desligado. A execução na
   placa continua pendente.

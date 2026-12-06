@@ -101,7 +101,7 @@ module tb_dez;
         integer k;
         begin
             for (k = 0; k < which; k = k + 1)
-                pulse_key(3);
+                pulse_key(2);
             @(posedge uut.clk_cpu);
             #1;
             pulse_key(1);
@@ -137,12 +137,18 @@ module tb_dez;
         end
     endtask
 
+    /* dir 3 avança a lista e aperta KEY[2]. dir 2 volta e aperta KEY[3]. */
     task step_list;
         input integer dir;
         integer word;
         integer kind;
+        integer key;
         begin
-            pulse_key(dir);
+            if (dir == 3)
+                key = 2;
+            else
+                key = 3;
+            pulse_key(key);
             if (dir == 3)
                 list_idx = (list_idx == 10) ? 0 : list_idx + 1;
             else
@@ -253,7 +259,7 @@ module tb_dez;
         begin
             @(posedge uut.clk_cpu);
             #1;
-            if (uut.out_reg !== uut.DRAM.mem[1025] || uut.disp_mode !== 8'd3) begin
+            if (uut.out_reg !== uut.DRAM.mem[1025] || uut.disp_mode !== 8'd15) begin
                 $display("FAIL saida nao veio do processo que estava na tela");
                 fails = fails + 1;
             end
@@ -307,11 +313,11 @@ module tb_dez;
                              p, ngot[p], nexp[p]);
                     fails = fails + 1;
                 end
-                if (nprocs == 1 && idof[0] !== 10) begin
+                if (nprocs == 1 && idof[0] !== 9) begin
                     $display("FAIL o unico programa foi o %0d, nao o decimo", idof[0]);
                     fails = fails + 1;
                 end
-                if (nprocs != 1 && idof[p] !== p + 1) begin
+                if (nprocs != 1 && idof[p] !== p) begin
                     $display("FAIL processo %0d ficou com o programa %0d", p, idof[p]);
                     fails = fails + 1;
                 end
@@ -409,7 +415,7 @@ module tb_dez;
         choose_menu(1);
         wait_mode(7);
         for (n = 0; n < 9; n = n + 1)
-            pulse_key(3);
+            pulse_key(2);
         pulse_key(1);
         for (n = 0; n < 10; n = n + 1) begin
             open_root();

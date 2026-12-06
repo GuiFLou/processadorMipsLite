@@ -42,7 +42,7 @@ Esse comando regenera a ROM solta. `exemplos/` não é a imagem que o SO executa
 - Padrão: o `.s` começa com `addi $sp,$zero,1015` e `j main`; `$gp` não é inicializado (fica no 0 do reset) e os saltos saem a partir de 0. O kernel `so.cms` é compilado neste alvo.
 - `os-user`: o `.s` começa com `addi $gp,$zero,1536`, `addi $sp,$zero,2303` e `j main`. O encoder soma 3072 a cada `J` e `JAL`; `BEQ` e `BNE` continuam relativos. Binário acima de 768 palavras é recusado. Chamadas a `loadHD`, `loadROM`, `storeHD`, `lcdshow`, `lcdack`, `lcdsel`, `dispatch`, `mem_read` e `mem_write` são erro de semântica.
 
-Nos dois alvos o encoder põe na palavra 0 um NOP cujo campo de 26 bits é o tamanho total do binário e garante um `HLT` na última palavra. O kernel em `so/src/so.txt` também tem esse cabeçalho (`NOP 1769`) e termina em `HLT`.
+Nos dois alvos o encoder põe na palavra 0 um NOP cujo campo de 26 bits é o tamanho total do binário e garante um `HLT` na última palavra. O kernel em `so/src/so.txt` também tem esse cabeçalho (NOP com tamanho 3017) e termina em `HLT`.
 
 `loadHD`, `storeHD` e `loadROM` usam 4092–4095 e devolvem 0 quando `hd_status` é done e 1 quando é erro. `void dispatch()` grava os 17 registradores do kernel em 1043–1059, faz `jal _resume` e, na volta pela próxima trap, restaura-os com `LW`. Quando o programa usa `dispatch()`, o compilador emite `_trap` e `_resume` logo depois de `j main`, de modo que `_trap` cai na palavra 3, o vetor do hardware.
 

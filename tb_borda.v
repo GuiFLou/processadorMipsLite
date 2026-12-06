@@ -198,7 +198,7 @@ module tb_borda;
         integer k;
         begin
             for (k = 0; k < which; k = k + 1)
-                pulse_key(3);
+                pulse_key(2);
             @(posedge uut.clk_cpu);
             #1;
             if (uut.disp_mode !== 8'd1 || uut.disp_sel !== which) begin
@@ -238,12 +238,18 @@ module tb_borda;
         end
     endtask
 
+    /* dir 3 avança a lista e aperta KEY[2]. dir 2 volta e aperta KEY[3]. */
     task step_list;
         input integer dir;
         integer word;
         integer kind;
+        integer key;
         begin
-            pulse_key(dir);
+            if (dir == 3)
+                key = 2;
+            else
+                key = 3;
+            pulse_key(key);
             if (dir == 3)
                 list_idx = (list_idx == 10) ? 0 : list_idx + 1;
             else
@@ -289,7 +295,7 @@ module tb_borda;
                 p = uut.disp_pid;
                 id = uut.disp_id;
                 if (p < 10 && !snap[p]) begin
-                    sector = 1 + 3 * (id - 1);
+                    sector = 1 + 3 * id;
                     mem_ok(0, sector, good);
                     code_ok[p] = good;
                     mem_ok(1, 61, good);
@@ -340,15 +346,15 @@ module tb_borda;
                 took[p] = took[p] + 1;
             end
             if (uut.cause_reg !== 32'd3 || uut.user_mode !== 1'b0 ||
-                uut.disp_mode !== 8'd3) begin
+                uut.disp_mode !== 8'd14) begin
                 $display("FAIL entrada fora do programa em execucao");
                 fails = fails + 1;
             end
             if (!arrows_done) begin
-                pulse_key(3);
                 pulse_key(2);
+                pulse_key(3);
                 arrows_done = 1;
-                if (uut.disp_mode !== 8'd3 || uut.disp_sel !== 0 || !uut.stall_in) begin
+                if (uut.disp_mode !== 8'd14 || uut.disp_sel !== 0 || !uut.stall_in) begin
                     $display("FAIL setas na hora de digitar mudaram a tela");
                     fails = fails + 1;
                 end
@@ -535,8 +541,8 @@ module tb_borda;
         begin
             wait_mode(2);
             repeat (30) @(posedge CLOCK_50);
-            wait_line(1, "BEM-VINDO       ");
-            wait_line(2, "SO              ");
+            wait_line(1, "Bem vindo ao    ");
+            wait_line(2, "Guindows        ");
             pulse_key(1);
             wait_mode(1);
             repeat (30) @(posedge CLOCK_50);
@@ -564,16 +570,16 @@ module tb_borda;
 
         /* Mudar de ideia entre as tres opcoes e voltar para a primeira. */
         $display("-- menu: mudar de ideia");
-        pulse_key(3);
+        pulse_key(2);
         repeat (20) @(posedge CLOCK_50);
         wait_line(2, ">2 MLT          ");
-        pulse_key(3);
+        pulse_key(2);
         repeat (20) @(posedge CLOCK_50);
         wait_line(2, ">3 ARQ          ");
-        pulse_key(2);
+        pulse_key(3);
         repeat (20) @(posedge CLOCK_50);
         wait_line(2, ">2 MLT          ");
-        pulse_key(2);
+        pulse_key(3);
         repeat (20) @(posedge CLOCK_50);
         wait_line(1, "MENU            ");
         wait_line(2, ">1 RUN          ");
@@ -586,22 +592,32 @@ module tb_borda;
         /* Arquivos: caminha e nao mexe no disco. O reset so sai da opcao. */
         $display("-- arquivos");
         choose_menu(2);
-        wait_row(21, 0, 0, 1);
+        wait_row(22, 0, 0, 0);
         repeat (30) @(posedge CLOCK_50);
         wait_line(1, "PASTA           ");
+        wait_line(2, ">VOLTA          ");
+        pulse_key(1);
+        wait_mode(1);
+        repeat (30) @(posedge CLOCK_50);
+        wait_line(1, "MENU            ");
+        choose_menu(2);
+        wait_row(22, 0, 0, 0);
+        pulse_key(2);
+        wait_row(22, 1, 0, 1);
+        repeat (30) @(posedge CLOCK_50);
         wait_line(2, ">RAIZ           ");
-        pulse_key(3);
-        wait_row(21, 1, 0, 4);
+        pulse_key(2);
+        wait_row(22, 2, 0, 4);
         repeat (30) @(posedge CLOCK_50);
         wait_line(2, ">CRIAR          ");
-        pulse_key(2);
-        wait_row(21, 0, 0, 1);
+        pulse_key(3);
+        wait_row(22, 1, 0, 1);
         pulse_key(1);
         wait_row(50, 0, 0, 0);
         repeat (30) @(posedge CLOCK_50);
         wait_line(1, "PROG            ");
         wait_line(2, ">VOLTA          ");
-        pulse_key(3);
+        pulse_key(2);
         wait_row(50, 1, 0, 3);
         repeat (30) @(posedge CLOCK_50);
         wait_line(2, ">AREA           ");
@@ -609,15 +625,15 @@ module tb_borda;
         wait_row(9, 0, 0, 0);
         repeat (30) @(posedge CLOCK_50);
         wait_line(2, ">MOVER          ");
-        pulse_key(3);
-        pulse_key(3);
+        pulse_key(2);
+        pulse_key(2);
         wait_row(9, 2, 0, 0);
         pulse_key(1);
         wait_row(11, 0, 0, 0);
-        pulse_key(3);
+        pulse_key(2);
         wait_row(11, 1, 0, 0);
         pulse_key(1);
-        wait_row(21, 0, 0, 1);
+        wait_row(22, 0, 0, 0);
         if (uut.HD.storage[0] !== sig0 || uut.HD.storage[20] !== 32'd1 ||
             uut.HD.storage[84] !== 32'd0 || uut.HD.storage[93] !== 32'd9) begin
             $display("FAIL a opcao de arquivos alterou o disco");
@@ -637,14 +653,14 @@ module tb_borda;
         repeat (30) @(posedge CLOCK_50);
         wait_line(1, "QUANTOS         ");
         wait_line(2, ">01             ");
-        pulse_key(2);
+        pulse_key(3);
         repeat (20) @(posedge CLOCK_50);
         if (uut.disp_mode !== 8'd7) begin
             $display("FAIL saiu da quantidade sem Enter");
             fails = fails + 1;
         end
         wait_line(2, ">10             ");
-        pulse_key(3);
+        pulse_key(2);
         repeat (20) @(posedge CLOCK_50);
         wait_line(2, ">01             ");
         pulse_key(1);
@@ -768,8 +784,8 @@ module tb_borda;
         nexp[2] = 1; expv[20] = 1;
         choose_menu(1);
         wait_mode(7);
-        pulse_key(3);
-        pulse_key(3);
+        pulse_key(2);
+        pulse_key(2);
         @(posedge uut.clk_cpu);
         #1;
         repeat (20) @(posedge CLOCK_50);
@@ -788,7 +804,7 @@ module tb_borda;
         step_list(3);
         pulse_key(1);
         service_round();
-        if (idof[0] !== 1 || idof[1] !== 2 || idof[2] !== 3) begin
+        if (idof[0] !== 0 || idof[1] !== 1 || idof[2] !== 2) begin
             $display("FAIL os tres programas nao ficaram na ordem escolhida");
             fails = fails + 1;
         end
@@ -836,7 +852,7 @@ module tb_borda;
         choose_menu(1);
         wait_mode(7);
         for (n = 0; n < 9; n = n + 1)
-            pulse_key(3);
+            pulse_key(2);
         @(posedge uut.clk_cpu);
         #1;
         repeat (20) @(posedge CLOCK_50);
@@ -851,7 +867,7 @@ module tb_borda;
         service_round();
         ok = 1;
         for (n = 0; n < 10; n = n + 1)
-            if (idof[n] !== n + 1)
+            if (idof[n] !== n)
                 ok = 0;
         if (!ok) begin
             $display("FAIL a ordem dos dez programas nao foi a da lista");
@@ -872,45 +888,49 @@ module tb_borda;
             sz0 = uut.HD.storage[23];
             word0 = uut.HD.storage[84];
             choose_menu(2);
-            wait_row(21, 0, 0, 1);
+            wait_row(22, 0, 0, 0);
+            pulse_key(2);
+            wait_row(22, 1, 0, 1);
             pulse_key(1);
             wait_row(50, 0, 0, 0);
             list_idx = 0;
             step_list(3);
             pulse_key(1);
             wait_row(9, 0, 0, 0);
-            pulse_key(3);
-            pulse_key(3);
+            pulse_key(2);
+            pulse_key(2);
             wait_row(9, 2, 0, 0);
             repeat (30) @(posedge CLOCK_50);
             wait_line(2, ">APAGA          ");
             pulse_key(1);
             wait_row(11, 0, 0, 0);
-            pulse_key(3);
+            pulse_key(2);
             wait_row(11, 1, 0, 0);
             repeat (30) @(posedge CLOCK_50);
             wait_line(2, ">NAO            ");
             pulse_key(1);
-            wait_row(21, 0, 0, 1);
+            wait_row(22, 0, 0, 0);
             if (uut.HD.storage[20] !== 32'd1) begin
                 $display("FAIL NAO gravou o ativo");
                 fails = fails + 1;
             end
+            pulse_key(2);
+            wait_row(22, 1, 0, 1);
             pulse_key(1);
             wait_row(50, 0, 0, 0);
             list_idx = 0;
             step_list(3);
             pulse_key(1);
             wait_row(9, 0, 0, 0);
-            pulse_key(3);
-            pulse_key(3);
+            pulse_key(2);
+            pulse_key(2);
             wait_row(9, 2, 0, 0);
             pulse_key(1);
             wait_row(11, 0, 0, 0);
             repeat (30) @(posedge CLOCK_50);
             wait_line(2, ">SIM            ");
             pulse_key(1);
-            wait_row(21, 0, 0, 1);
+            wait_row(22, 0, 0, 0);
             x1 = 0;
             for (w = 256; w < 31 * 256; w = w + 1)
                 x1 = x1 ^ uut.HD.storage[w];
@@ -921,6 +941,8 @@ module tb_borda;
                          uut.HD.storage[20], uut.HD.storage[22], x1 !== x0);
                 fails = fails + 1;
             end
+            pulse_key(2);
+            wait_row(22, 1, 0, 1);
             pulse_key(1);
             wait_mode(49);
             if (uut.disp_nitems !== 5'd10 || uut.disp_sel !== 5'd0 ||
@@ -929,7 +951,7 @@ module tb_borda;
                          uut.disp_mode, uut.disp_nitems);
                 fails = fails + 1;
             end
-            pulse_key(3);
+            pulse_key(2);
             wait_row(49, 1, 1, 3);
             repeat (30) @(posedge CLOCK_50);
             wait_line(2, ">BUSCA          ");
@@ -946,7 +968,7 @@ module tb_borda;
             wait_row(20, 0, 0, 1);
             pulse_key(1);
             wait_row(49, 0, 0, 0);
-            pulse_key(3);
+            pulse_key(2);
             wait_row(49, 1, 1, 3);
             poked = 0;
             for (a = 12; a < 512; a = a + 1) begin
