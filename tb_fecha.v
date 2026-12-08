@@ -4,7 +4,8 @@
 //   PID acima de 9 vira traço na linha 2 do modo 3;
 //   o modo 29 desenha PASTA, tem 10 itens e a primeira linha é VOLTA;
 //   os modos 14 e 15 repetem nome e PID, com I ou O na coluna 15, e têm 1 item;
-//   entrar no modo 1 apaga os sete HEX e conserva out_reg; o OUT seguinte acende;
+//   cada PID guarda o próprio OUT; modos 3, 14 e 15 mostram esse valor;
+//   sem marca o visor apaga; o modo 1 zera as marcas e conserva out_reg;
 //   RUN, MLT e mover não mostram VOLTA na lista de pastas;
 //   confirmar VOLTA na opção 3 volta ao modo 1 e não grava o disco.
 module tb_fecha;
@@ -420,14 +421,15 @@ module tb_fecha;
             @(posedge CLOCK_50);
         mark = fails;
 
-        /* OUT acende. Modos 3, 14 e 15 não apagam. O modo 1 apaga e guarda. */
+        /* OUT grava o slot do PID que já está na tela. PID 4 nunca imprimiu. */
+        sw_disp(8'd15, 10'd0, 4'd0);
         do_out(32'd12);
-        expect_num(12);
-        sw_disp(8'd3, 10'd0, 4'd0);
         expect_num(12);
         sw_disp(8'd14, 10'd0, 4'd0);
         expect_num(12);
         sw_disp(8'd15, 10'd9, 4'd4);
+        expect_blank(12);
+        sw_disp(8'd3, 10'd0, 4'd0);
         expect_num(12);
         sw_disp(8'd1, 10'd0, 4'd0);
         expect_blank(12);
@@ -440,7 +442,7 @@ module tb_fecha;
         do_out(32'd6);
         expect_num(6);
         if (fails == mark)
-            $display("PASS hardware: modo 1 apaga, 3/14/15 conservam, OUT acende");
+            $display("PASS hardware: visor por PID, modo 1 esquece, OUT acende");
         mark = fails;
 
         quiet_cpu();

@@ -548,7 +548,7 @@ Formato FI. Envia valor do registrador para a saída (display).
 saída ← Reg
 ```
 
-O valor vai para `out_reg` e aparece em decimal nos HEX0–HEX6. O PC fica parado no `OUT` (LEDR[17] aceso) até um pulso de KEY[1]; o último valor continua no display.
+O valor vai para `out_reg`. Se o PID na tela está entre 0 e 9, o mesmo ciclo grava o slot desse PID e liga a marca. HEX0–HEX6 mostram o slot em decimal nos modos 3, 14 e 15; sem marca, ou fora desses modos, ficam apagados. O PC fica parado no `OUT` (LEDR[17] aceso) até um pulso de KEY[1]. O número daquele PID permanece enquanto a tela dele voltar a esses três modos. Entrar no modo 1 zera as marcas e conserva `out_reg`.
 
 **`fatorial`, setor 22, addr 31:**
 ```
@@ -738,7 +738,7 @@ O alvo padrão de `exemplos/` continua com `addi $sp,$zero,1015` e saltos a part
 8. **Extensão de sinal** do imediato de 14 bits é essencial — offsets negativos (ex: `addi $sp,$sp,-1`) usam complemento de 2.
 9. **Modo e trap.** O reset entra privilegiado; ali `HLT` congela o PC e acende LEDR[16]. `SW` privilegiado em 4088 com destino entre 3072 e 3839 e o HD descongelado põe o PC no valor e desce para usuário; fora da folha a escrita é ignorada. Em modo usuário, `HLT` (causa 2), `IN` (3), `OUT` (4) e o fim da 50ª instrução concluída com o timer ligado (5) gravam a causa em 4089 e o `epc` (o próprio PC no `HLT`, PC+1 no `IN`/`OUT`, o próximo PC no timer), sobem para privilegiado e põem o PC em 3. `IN`/`OUT` de usuário não param o PC, não escrevem registrador e não tocam o 7-seg. `LW`/`SW` de usuário só alcançam 1536–2303; fora disso a escrita some e a leitura dá 0, MMIO incluído. `ctrl` (4090), só privilegiado: bit 0 liga o timer, bit 1 recarrega o saldo em 50; a leitura dá 0. O saldo fica congelado fora do modo usuário e a trap de timer o recarrega.
 10. **Endereçamento de memória** de dados é em palavras (não bytes). `lw $t0,1($gp)` lê a palavra no endereço `$gp + 1`, não `$gp + 4`.
-11. **Reset (KEY[0])** zera o PC, o banco (com `$sp` = 1023), `hi`/`lo`, `out_reg`, `display_ctx`, o modo, `epc`, `cause`, o timer (desligado, saldo 50) e os registradores do HD. Não recarrega a IMEM, a RAM nem o armazenamento do HD.
+11. **Reset (KEY[0])** zera o PC, o banco (com `$sp` = 1023), `hi`/`lo`, `out_reg`, os dez slots do visor e as marcas, `display_ctx`, o modo, `epc`, `cause`, o timer (desligado, saldo 50) e os registradores do HD. Não recarrega a IMEM, a RAM nem o armazenamento do HD.
 
 ---
 

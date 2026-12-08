@@ -585,23 +585,32 @@ module Processador_GUI_MIPS #(
 
     /* ========================= REGISTRADOR DE OUT ======================= */
     // Captura o operando do OUT (FI – campo Reg = bits 25:20 → rf_a) no
-    // mesmo ciclo em que a instrução é decodificada. Mantém o último valor
-    // entre OUTs sucessivos para que o display não pisque.
+    // mesmo ciclo em que a instrução é decodificada. out_reg continua sendo
+    // o último OUT privilegiado: os testes leem esse registrador direto.
     reg [31:0] out_reg;
-    /* 1 apaga HEX0–HEX6. out_reg guarda o último OUT. O próximo OUT acende. */
-    reg        hex_blank;
+    /* Um resultado por PID (0–9). A marca separa “nunca imprimiu” do valor 0.
+     * O show_pid do kernel já gravou disp_pid antes do OUT. */
+    reg [31:0] pid_out [0:9];
+    reg [9:0]  pid_out_valid;
+    integer    pi;
     always @(posedge clk_cpu) begin
         if (rst)         out_reg <= 32'd0;
         else if (is_out && priv && !hd_freeze && !load_pending) out_reg <= rf_a;
     end
     always @(posedge clk_cpu) begin
-        if (rst)
-            hex_blank <= 1'b0;
-        else if (is_out && priv && !hd_freeze && !load_pending)
-            hex_blank <= 1'b0;
-        else if (memWrite && is_disp_ctx && !hd_freeze && !load_pending &&
-                 rf_b[7:0] == 8'd1 && disp_mode != 8'd1)
-            hex_blank <= 1'b1;
+        if (rst) begin
+            pid_out_valid <= 10'b0;
+            for (pi = 0; pi < 10; pi = pi + 1)
+                pid_out[pi] <= 32'd0;
+        end else if (is_out && priv && !hd_freeze && !load_pending) begin
+            if (disp_pid <= 4'd9) begin
+                pid_out[disp_pid] <= rf_a;
+                pid_out_valid[disp_pid] <= 1'b1;
+            end
+        end else if (memWrite && is_disp_ctx && !hd_freeze && !load_pending &&
+                     rf_b[7:0] == 8'd1 && disp_mode != 8'd1) begin
+            pid_out_valid <= 10'b0;
+        end
     end
 
     /* ========================= I/O VISUAL =============================== */
@@ -614,13 +623,21 @@ module Processador_GUI_MIPS #(
     assign LEDR[16]   = halt && priv;
     assign LEDR[17]   = stall_io;
 
-    // HEX0..HEX6 mostram o último OUT em decimal (BCD):
+    // HEX0..HEX6 mostram o OUT daquele PID, em decimal (BCD):
     // HEX0 = unidade, HEX1 = dezena, ... HEX6 = milhão.
-    // Entrar no modo 1 apaga os segmentos até o próximo OUT.
+    // Só nos modos 3, 14 e 15, e só se esse PID já imprimiu.
+    // Fora desses modos, ou sem marca, os segmentos ficam apagados.
+    // Entrar no modo 1 zera as dez marcas e não mexe em out_reg.
+    wire [3:0]  hex_slot   = (disp_pid <= 4'd9) ? disp_pid : 4'd0;
+    wire        hex_marked = (disp_pid <= 4'd9) && pid_out_valid[hex_slot];
+    wire        hex_follow = (disp_mode == 8'd3) || (disp_mode == 8'd14) ||
+                             (disp_mode == 8'd15);
+    wire        hex_blank  = !(hex_follow && hex_marked);
+    wire [31:0] hex_bin    = hex_marked ? pid_out[hex_slot] : 32'd0;
     wire [27:0] out_bcd;
     wire [6:0]  seg0, seg1, seg2, seg3, seg4, seg5, seg6;
     bin32_to_bcd7 u_out_bcd (
-        .bin(out_reg),
+        .bin(hex_bin),
         .bcd(out_bcd)
     );
     hex7seg h0 (.hex(out_bcd[ 3: 0]), .seg(seg0));

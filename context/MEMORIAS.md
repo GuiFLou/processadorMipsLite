@@ -86,7 +86,8 @@ Não fazem parte do banco de 64, mas armazenam estado:
 |------|---------|-----------|
 | `pc` | 32 bits | Program counter. Reset: 0. Endereça a IMEM com `pc[11:0]`. |
 | `hi_reg` / `lo_reg` | 32 bits cada | Resultado de `MULT`/`DIV`. Lidos quando RS/RT é 61 ou 62. |
-| `out_reg` | 32 bits | Último valor de `OUT`, mantido no display. |
+| `out_reg` | 32 bits | Último `OUT` privilegiado. Os testes leem este registrador. Os HEX leem o slot do PID, não este valor. |
+| `pid_out[0:9]`, `pid_out_valid` | 32 bits × 10 e 10 bits | Resultado de cada PID e a marca de quem já imprimiu. Os HEX mostram o slot nos modos 3, 14 e 15. O modo 1 zera as marcas e o reset zera marcas e valores. |
 | `user_mode` | 1 bit | Modo usuário. O reset entra privilegiado; o `SW` em 4088 desce e toda trap sobe. |
 | `epc` | 32 bits | PC de retomada gravado na trap. Lido em 4088. |
 | `cause_reg` | 32 bits | Causa da última trap, lida em 4089: 2 `HLT`, 3 `IN`, 4 `OUT`, 5 timer. |
